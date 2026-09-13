@@ -2,8 +2,10 @@ from typing import Dict, List, Any, Optional
 import time
 
 class ChatSession:
-    def __init__(self, session_id: str):
+    def __init__(self, session_id: str, channel: str = "web"):
         self.session_id = session_id
+        # Kanal: web, whatsapp, sahibinden veya voice (sesli modda farkli yanit kurallari uygulanir)
+        self.channel = channel
         # OpenAI formatindaki mesaj gecmisi
         self.messages: List[Dict[str, str]] = []
         # Tanimlanan rezervasyon parametreleri (hafizada ekstra kontrol veya arayüz icin tutulabilir)
@@ -38,9 +40,9 @@ class SessionManager:
     def __init__(self):
         self.sessions: Dict[str, ChatSession] = {}
 
-    def get_or_create_session(self, session_id: str) -> ChatSession:
+    def get_or_create_session(self, session_id: str, channel: str = "web") -> ChatSession:
         if session_id not in self.sessions:
-            self.sessions[session_id] = ChatSession(session_id)
+            self.sessions[session_id] = ChatSession(session_id, channel)
         return self.sessions[session_id]
 
     def delete_session(self, session_id: str):

@@ -10,10 +10,11 @@ Bu döküman; yapay zeka tabanlı rezervasyon asistanı projesinin mevcut teknik
 
 | Bileşen | Durum / Teknoloji | Açıklama |
 | :--- | :--- | :--- |
-| **Ajan Motoru** | `DeepSeek-V4-Flash / Pro` | OpenAI SDK uyumlu, düşük sıcaklık (`temperature=0.3`) ile tutarlı Tool Calling yeteneği. |
+| **Ajan Motoru** | `DeepSeek` veya `Groq` (`LLM_PROVIDER`) | OpenAI SDK uyumlu, düşük sıcaklık (`temperature=0.3`) ile tutarlı Tool Calling yeteneği. |
 | **Zorunlu Parametreler** | `start_date`, `end_date`, `guest_count` | 3 parametre tamamlanmadan API'ye gitmeyen katı sistem promptu yönetimi. |
 | **Hafıza (Memory)** | Bellek İçi (`dict` tabanlı) | Telefon/kullanıcı bazlı konuşma geçmişi tutuluyor fakat geçici (sunucu kapanınca siliniyor). |
-| **Simüle Backend** | `mock_backend.py` | 1-15 Ağustos doluluk senaryosu ve alternatif tarih dönme simülasyonu. |
+| **Müsaitlik Backend** | `csv_backend.py` + `data/*.csv` | Kiraya açık dönemler, dolu tarihler, gecelik fiyat; en yakın alternatif tarih hesabı ve talep kaydı (`talepler.csv`). |
+| **Sesli Test Modu** | `voice_io.py` (`main.py --voice`) | Groq Whisper + Edge-TTS ile bilgisayar mikrofonu/hoparlöründen telefon görüşmesi simülasyonu. |
 | **Sahibinden Entegrasyonu** | Chrome Extension (Manifest V3) | Tarayıcıda DOM izleme (MutationObserver), yarı otomatik (Copilot) ve tam otomatik oto-gönderim modları. |
 | **Test Arayüzü** | CLI + FastAPI Webhook | Terminalden canlı test arayüzü ve API sunucusu. |
 

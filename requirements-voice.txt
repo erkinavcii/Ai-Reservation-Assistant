@@ -1,0 +1,7 @@
+# Sesli test modu (python main.py --voice) icin ek paketler
+-r requirements.txt
+groq>=1.0.0          # Whisper konusma tanima
+edge-tts>=7.0.0      # Microsoft Edge TTS
+sounddevice>=0.5.0   # Mikrofon / hoparlor
+soundfile>=0.13.0    # WAV/MP3 okuma-yazma
+numpy>=1.26.0
