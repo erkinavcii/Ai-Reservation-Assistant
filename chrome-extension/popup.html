@@ -40,7 +40,7 @@
       color: #94a3b8;
       margin-bottom: 6px;
     }
-    .form-group input[type="text"] {
+    .form-group input[type="text"], .form-group input[type="password"] {
       width: 100%;
       box-sizing: border-box;
       padding: 8px 12px;
@@ -52,7 +52,7 @@
       outline: none;
       transition: border-color 0.2s;
     }
-    .form-group input[type="text"]:focus {
+    .form-group input[type="text"]:focus, .form-group input[type="password"]:focus {
       border-color: #3b82f6;
     }
     .toggle-group {
@@ -164,6 +164,11 @@
     <div class="form-group">
       <label for="backend-url">FastAPI Backend URL</label>
       <input type="text" id="backend-url" placeholder="http://localhost:8000/chat">
+    </div>
+
+    <div class="form-group">
+      <label for="api-key">API Anahtarı (sunucudaki API_AUTH_TOKEN)</label>
+      <input type="password" id="api-key" placeholder="API_AUTH_TOKEN">
     </div>
 
     <button class="btn-save" id="btn-save">Ayarları Kaydet</button>

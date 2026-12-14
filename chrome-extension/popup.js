@@ -4,11 +4,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const activeToggle = document.getElementById('bot-active-toggle');
     const autosendToggle = document.getElementById('autosend-toggle');
     const backendUrlInput = document.getElementById('backend-url');
+    const apiKeyInput = document.getElementById('api-key');
     const btnSave = document.getElementById('btn-save');
     const statusText = document.getElementById('status-text');
 
     // Kayıtlı ayarları yükle
-    chrome.storage.local.get(['isBotActive', 'isAutoSendEnabled', 'backendUrl'], (result) => {
+    chrome.storage.local.get(['isBotActive', 'isAutoSendEnabled', 'backendUrl', 'apiKey'], (result) => {
         if (result.isBotActive !== undefined) {
             activeToggle.checked = result.isBotActive;
         } else {
@@ -22,6 +23,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         backendUrlInput.value = result.backendUrl || 'http://localhost:8000/chat';
+        apiKeyInput.value = result.apiKey || '';
     });
 
     // Ayarları kaydet
@@ -29,11 +31,13 @@ document.addEventListener('DOMContentLoaded', () => {
         const isBotActive = activeToggle.checked;
         const isAutoSendEnabled = autosendToggle.checked;
         const backendUrl = backendUrlInput.value.trim();
+        const apiKey = apiKeyInput.value.trim();
 
         chrome.storage.local.set({
             isBotActive,
             isAutoSendEnabled,
-            backendUrl
+            backendUrl,
+            apiKey
         }, () => {
             statusText.innerText = '✓ Ayarlar başarıyla kaydedildi!';
             setTimeout(() => {

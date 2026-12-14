@@ -16,15 +16,17 @@ const SELECTORS = {
 let isBotActive = true;
 let isAutoSendEnabled = false; // Güvenlik amacıyla varsayılan olarak kapalı (Yarı otomatik / Copilot modu)
 let backendUrl = "http://localhost:8000/chat";
+let apiKey = "";
 let lastProcessedMessageId = "";
 
 // Chrome Storage'dan ayarları yükle
 function loadSettings() {
-    chrome.storage.local.get(['isBotActive', 'isAutoSendEnabled', 'backendUrl'], (result) => {
+    chrome.storage.local.get(['isBotActive', 'isAutoSendEnabled', 'backendUrl', 'apiKey'], (result) => {
         if (result.isBotActive !== undefined) isBotActive = result.isBotActive;
         if (result.isAutoSendEnabled !== undefined) isAutoSendEnabled = result.isAutoSendEnabled;
         if (result.backendUrl !== undefined) backendUrl = result.backendUrl;
-        
+        if (result.apiKey !== undefined) apiKey = result.apiKey;
+
         console.log("🤖 Ayarlar Yüklendi:", { isBotActive, isAutoSendEnabled, backendUrl });
         updateControlUI();
     });
@@ -147,7 +149,8 @@ function processWithAI(username, message) {
     fetch(backendUrl, {
         method: 'POST',
         headers: {
-            'Content-Type': 'application/json'
+            'Content-Type': 'application/json',
+            'X-API-Key': apiKey
         },
         body: JSON.stringify({
             session_id: `sahibinden_${username}`,
