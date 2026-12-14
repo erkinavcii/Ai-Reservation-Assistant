@@ -24,7 +24,10 @@ Asistan, deterministik kurallar ile LLM'in esnekliğini birleştiren bir yapıya
 * [requirements.txt](file:///c:/Users/Administrator/Desktop/Projelerim/AI-reservation-assistant/requirements.txt): Gerekli kütüphaneler.
 * [.env](file:///c:/Users/Administrator/Desktop/Projelerim/AI-reservation-assistant/.env): DeepSeek API Key ve yapılandırma bilgileri.
 * [config.py](file:///c:/Users/Administrator/Desktop/Projelerim/AI-reservation-assistant/config.py): API bağlantısı ve yapılandırma yönetimi.
-* [mock_backend.py](file:///c:/Users/Administrator/Desktop/Projelerim/AI-reservation-assistant/mock_backend.py): Tesisinizin doluluk kurallarını ve alternatif tarihlerini üreten simüle edilmiş API katmanı.
+* `mock_backend.py`: Deneme için simüle edilmiş doluluk ve fiyat.
+* `otel_backend.py`: otel-projesi'nin gerçek takvimini okuyan istemci.
+* `availability_backend.py`: `AVAILABILITY_BACKEND` ayarına göre kaynağı seçer.
+* `availability_rules.py`: Ortak tarih doğrulaması ve alternatif tarih arama.
 * [session_manager.py](file:///c:/Users/Administrator/Desktop/Projelerim/AI-reservation-assistant/session_manager.py): Telefon numarası / Session ID bazlı konuşma geçmişi ve durum (state) yöneticisi.
 * [agent.py](file:///c:/Users/Administrator/Desktop/Projelerim/AI-reservation-assistant/agent.py): DeepSeek arayüzü, sistem promptları ve Tool Calling mekanizması.
 * [main.py](file:///c:/Users/Administrator/Desktop/Projelerim/AI-reservation-assistant/main.py): Test için etkileşimli CLI arayüzü ve API entegrasyonları için FastAPI Webhook sunucusu.
@@ -49,6 +52,18 @@ API_AUTH_TOKEN=uzun-rastgele-bir-deger
 Anahtar üretmek için: `python -c "import secrets; print(secrets.token_urlsafe(32))"`.
 `API_AUTH_TOKEN` tanımlı değilse sunucu açılmaz (yalnızca yerel deneme için `ALLOW_NO_AUTH=true`).
 Saat dilimi `TIMEZONE` (varsayılan `Europe/Istanbul`), LLM zaman aşımı `LLM_TIMEOUT_SECONDS` (varsayılan 30) ile ayarlanır.
+
+#### Gerçek takvim: otel-projesi
+
+Varsayılan kaynak deneme verisidir (`AVAILABILITY_BACKEND=mock`). Villanın sitedeki gerçek takvimini ve fiyatlarını kullanmak için:
+
+```env
+AVAILABILITY_BACKEND=otel
+OTEL_API_BASE_URL=https://otel-projesi-backend-adresi   # sonunda /api yok
+OTEL_PROPERTY_SLUG=villanin-slugi                       # /api/properties/<slug>/
+```
+
+Asistan `GET /api/properties/<slug>/` (kapasite, en az gece) ve `GET /api/properties/<slug>/availability/` (365 günlük doluluk ve gecelik fiyat) uçlarını okur, 60 saniye önbellekte tutar. Toplam fiyat sitenin gecelik fiyatlarının toplamıdır; alternatif tarihler aynı gece sayısında, istenen tarihe en yakın boş aralıklardan seçilir. Takvim yalnızca onaylı rezervasyonları ve panelden kapatılan günleri dolu gösterir, bu yüzden kesin onayı tesis yetkilisi verir. Ayar eksikse `--server` başlamaz.
 
 ### 3. Etkileşimli CLI ile Test Etme (Hızlı Başlangıç)
 FastAPI sunucusunu başlatmadan önce asistanın eksik parametreleri nasıl kovaladığını terminal üzerinden canlı olarak test edebilirsiniz:

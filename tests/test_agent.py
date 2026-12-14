@@ -56,7 +56,7 @@ class AgentTests(unittest.TestCase):
 
     def test_backend_exception_is_reported_not_raised(self, _):
         a = make_agent(tool_then_text({"start_date": "2099-09-01", "end_date": "2099-09-04", "guest_count": 2}))
-        with mock.patch("mock_backend.check_reservation_status", side_effect=RuntimeError("down")):
+        with mock.patch("availability_backend.check_reservation_status", side_effect=RuntimeError("down")):
             self.assertEqual(a.process_message(ChatSession("t"), "selam"), "tamam")
         self.assertIn("error", self._last_tool_payload(a))
 

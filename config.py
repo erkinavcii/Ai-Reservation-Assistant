@@ -22,6 +22,16 @@ ALLOW_NO_AUTH = os.getenv("ALLOW_NO_AUTH", "false").lower() in ("1", "true", "ye
 # Tesisin saat dilimi. "Bugün" ve göreli tarihler buna göre hesaplanır.
 TIMEZONE = os.getenv("TIMEZONE", "Europe/Istanbul")
 
+# Müsaitlik kaynağı: "mock" (deneme verisi) veya "otel" (otel-projesi takvimi).
+AVAILABILITY_BACKEND = os.getenv("AVAILABILITY_BACKEND", "mock").strip().lower()
+# otel-projesi backend kök adresi, ör. https://api.ornek.com (sonunda /api yok)
+OTEL_API_BASE_URL = os.getenv("OTEL_API_BASE_URL", "").strip()
+# Villanın slug'ı: /api/properties/<slug>/ adresindeki kısa ad
+OTEL_PROPERTY_SLUG = os.getenv("OTEL_PROPERTY_SLUG", "").strip()
+OTEL_HTTP_TIMEOUT_SECONDS = float(os.getenv("OTEL_HTTP_TIMEOUT_SECONDS", "10"))
+# Takvim bu kadar saniye önbellekte tutulur (otel-projesi de 60 sn tutuyor).
+OTEL_CACHE_SECONDS = float(os.getenv("OTEL_CACHE_SECONDS", "60"))
+
 
 # Initialize OpenAI client with DeepSeek settings
 def get_openai_client():

@@ -10,6 +10,7 @@ from typing import Optional, Dict, Any
 # Proje ici moduller
 from session_manager import SessionManager
 from agent import ReservationAgent
+import availability_backend
 import config
 from colorama import Fore, Style, init
 
@@ -132,6 +133,11 @@ if __name__ == "__main__":
         if not config.API_AUTH_TOKEN and not config.ALLOW_NO_AUTH:
             print(f"{Fore.RED}API_AUTH_TOKEN tanimli degil. .env dosyasina ekleyin "
                   f"(yerel deneme icin ALLOW_NO_AUTH=true).{Style.RESET_ALL}")
+            sys.exit(1)
+        problems = availability_backend.config_problems()
+        if problems:
+            for problem in problems:
+                print(f"{Fore.RED}{problem}{Style.RESET_ALL}")
             sys.exit(1)
         port = int(os.getenv("PORT", 8000))
         host = os.getenv("HOST", "0.0.0.0")

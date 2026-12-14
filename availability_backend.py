@@ -1,0 +1,56 @@
+"""Ajanın kullandığı müsaitlik kaynağını seçer.
+
+AVAILABILITY_BACKEND=mock  -> mock_backend (deneme verisi)
+AVAILABILITY_BACKEND=otel  -> otel-projesi'nin gerçek takvimi
+"""
+import threading
+from typing import Any, Dict, List, Optional
+from urllib.parse import urlparse
+
+import config
+import mock_backend
+
+_backend: Optional[Any] = None
+_lock = threading.Lock()
+
+
+def config_problems() -> List[str]:
+    """Sunucu başlamadan önce düzeltilmesi gereken ayar sorunları."""
+    problems = []
+    kind = config.AVAILABILITY_BACKEND
+    if kind not in ("mock", "otel"):
+        problems.append(f"AVAILABILITY_BACKEND '{kind}' geçersiz; 'mock' veya 'otel' olmalı.")
+    if kind == "otel":
+        url = urlparse(config.OTEL_API_BASE_URL)
+        local = url.hostname in ("localhost", "127.0.0.1")
+        if url.scheme not in ("https", "http") or not url.hostname:
+            problems.append("OTEL_API_BASE_URL eksik veya geçersiz (ör. https://api.ornek.com).")
+        elif url.scheme == "http" and not local:
+            problems.append("OTEL_API_BASE_URL https olmalı (http yalnızca localhost için).")
+        if not config.OTEL_PROPERTY_SLUG:
+            problems.append("OTEL_PROPERTY_SLUG eksik (villanın sitedeki adresindeki kısa adı).")
+    return problems
+
+
+def get_backend():
+    global _backend
+    with _lock:
+        if _backend is None:
+            if config.AVAILABILITY_BACKEND == "otel":
+                from otel_backend import OtelProjesiBackend
+                _backend = OtelProjesiBackend(
+                    base_url=config.OTEL_API_BASE_URL,
+                    slug=config.OTEL_PROPERTY_SLUG,
+                    timezone=config.TIMEZONE,
+                    timeout=config.OTEL_HTTP_TIMEOUT_SECONDS,
+                    cache_seconds=config.OTEL_CACHE_SECONDS,
+                )
+            else:
+                _backend = mock_backend
+        return _backend
+
+
+def check_reservation_status(start_date: str, end_date: str, guest_count: int) -> Dict[str, Any]:
+    return get_backend().check_reservation_status(
+        start_date=start_date, end_date=end_date, guest_count=guest_count,
+    )

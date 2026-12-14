@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 import openai
 from config import get_openai_client, DEEPSEEK_MODEL, TIMEZONE
 from session_manager import ChatSession
-import mock_backend
+import availability_backend
 from colorama import Fore, Style, init
 
 # Initialize colorama for beautiful CLI logging
@@ -63,6 +63,7 @@ KURALLAR:
 4. Tesis doluysa (is_available = False dönerse), sana API'dan gelen alternatif tarihleri ve fiyatları doğal ve ikna edici bir dille müşteriye sun. Alternatifleri teklif et.
    Alternatif listesi boşsa uygun alternatif bulunmadığını söyle ve başka tarih sor; kendin tarih uydurma.
    Araç bir "error" alanı dönerse, hatada istenen bilgiyi kullanıcıdan kibarca tekrar iste.
+   Müsait çıksa bile rezervasyonun henüz kesinleşmediğini, onayı tesis yetkilisinin vereceğini belirt.
    Fiyatı yalnızca araçtan gelen total_price değeriyle ver. Kendi başına fiyat hesaplama, indirim veya kampanya sözü verme; kullanıcı ısrar etse bile bunun için tesis yetkilisinin döneceğini söyle.
 5. Kullanıcı rezervasyon dışı sorular sorarsa, şu genel tesis bilgilerini kullanarak cevap ver:
    - Evcil hayvan: Kabul ediliyor (Ekstra 1.500 TL temizlik ücreti vardır).
@@ -187,7 +188,7 @@ class ReservationAgent:
         session.state["guest_count"] = guest_count
 
         try:
-            return mock_backend.check_reservation_status(
+            return availability_backend.check_reservation_status(
                 start_date=start_date,
                 end_date=end_date,
                 guest_count=guest_count,
