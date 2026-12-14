@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from typing import Optional, Dict, Any
 
 # Proje ici moduller
-from session_manager import SessionManager
+from session_manager import create_session_manager
 from agent import ReservationAgent
 import availability_backend
 import config
@@ -35,7 +35,7 @@ app = FastAPI(
 )
 
 # Global yoneticilerimiz
-session_manager = SessionManager()
+session_manager = create_session_manager()
 agent = ReservationAgent()
 
 # FastAPI Request/Response Modelleri

@@ -92,8 +92,11 @@ class ReservationAgent:
             # Kullanicinin yeni mesajini gecmise ekle
             session.add_message("user", user_message)
 
-            # DeepSeek API'sini cagir
-            return self._call_deepseek_with_tools(session)
+            # DeepSeek API'sini cagir; sonuc ne olursa olsun konusma kaydedilir
+            try:
+                return self._call_deepseek_with_tools(session)
+            finally:
+                session.save()
 
     def _call_deepseek_with_tools(self, session: ChatSession, depth: int = 0) -> str:
         # Sonsuz dongu korumasi (en fazla 3 ardisik tool cagrisina izin verelim)

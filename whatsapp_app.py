@@ -170,8 +170,8 @@ def create_app(settings: Optional[WhatsAppSettings] = None,
         from agent import ReservationAgent
         agent = ReservationAgent()
     if session_manager is None:
-        from session_manager import SessionManager
-        session_manager = SessionManager()
+        from session_manager import create_session_manager
+        session_manager = create_session_manager()
     sender = sender or WhatsAppSender(settings)
     seen = _SeenIds()
 

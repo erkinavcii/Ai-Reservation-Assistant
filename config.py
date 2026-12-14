@@ -41,3 +41,9 @@ def get_openai_client():
         timeout=LLM_TIMEOUT_SECONDS,
         max_retries=LLM_MAX_RETRIES,
     )
+
+# Konuşma hafızası: "sqlite" (kalıcı, varsayılan) veya "memory" (yeniden başlayınca silinir)
+SESSION_STORE = os.getenv("SESSION_STORE", "sqlite").strip().lower()
+SESSION_DB_PATH = os.getenv("SESSION_DB_PATH", "data/sessions.db")
+# Bu kadar gündür hareketsiz konuşmalar silinir (0 = süresiz saklama)
+SESSION_RETENTION_DAYS = float(os.getenv("SESSION_RETENTION_DAYS", "30"))
