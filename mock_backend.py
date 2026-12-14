@@ -1,92 +1,102 @@
-from datetime import datetime, timedelta
-from typing import Dict, Any, List
+"""Simüle edilmiş müsaitlik servisi.
 
-def check_reservation_status(start_date: str, end_date: str, guest_count: int) -> Dict[str, Any]:
-    """
-    Belirtilen tarihler ve kisi sayisi icin tesisin musaitlik durumunu kontrol eder.
-    
-    start_date: 'YYYY-MM-DD' formatinda giris tarihi
-    end_date: 'YYYY-MM-DD' formatinda cikis tarihi
-    guest_count: Misafir sayisi
-    """
+Gerçek takvim ve fiyatlar otel-projesi'ndeki rezervasyon motorundan gelmelidir;
+bu dosya o entegrasyona kadar sohbet akışını denemek içindir.
+"""
+from datetime import date, datetime, timedelta
+from typing import Dict, Any, Optional
+from zoneinfo import ZoneInfo
+
+from config import TIMEZONE
+
+MAX_GUESTS = 6
+MAX_NIGHTS = 60
+NIGHTLY_PRICE_PER_GUEST = 1800
+CLEANING_FEE = 2500
+
+# Mock doluluk senaryosu: bu aralıkta tesis tamamen dolu (çıkış günü hariç)
+BUSY_START = date(2026, 8, 1)
+BUSY_END = date(2026, 8, 15)
+
+
+def _today() -> date:
+    return datetime.now(ZoneInfo(TIMEZONE)).date()
+
+
+def _parse(value: Any) -> Optional[date]:
+    if not isinstance(value, str):
+        return None
     try:
-        start = datetime.strptime(start_date, "%Y-%m-%d")
-        end = datetime.strptime(end_date, "%Y-%m-%d")
+        return datetime.strptime(value, "%Y-%m-%d").date()
     except ValueError:
-        return {
-            "error": "Gecersiz tarih formati. Tarihler YYYY-MM-DD formatinda olmalidir."
-        }
+        return None
 
+
+def _price(nights: int, guest_count: int) -> int:
+    return nights * NIGHTLY_PRICE_PER_GUEST * guest_count + CLEANING_FEE
+
+
+def check_reservation_status(start_date: str, end_date: str, guest_count: int,
+                             today: Optional[date] = None) -> Dict[str, Any]:
+    """
+    Belirtilen tarihler ve kişi sayısı için tesisin müsaitlik durumunu kontrol eder.
+
+    start_date: 'YYYY-MM-DD' formatında giriş tarihi
+    end_date: 'YYYY-MM-DD' formatında çıkış tarihi
+    guest_count: Misafir sayısı
+    today: Testler için; verilmezse tesisin saat dilimindeki bugün kullanılır.
+    """
+    today = today or _today()
+    start = _parse(start_date)
+    end = _parse(end_date)
+
+    if start is None or end is None:
+        return {"error": "Geçersiz tarih formatı. Tarihler YYYY-MM-DD formatında olmalıdır."}
     if start >= end:
-        return {
-            "error": "Gelis tarihi, donus tarihinden once olmalidir."
-        }
+        return {"error": "Giriş tarihi, çıkış tarihinden önce olmalıdır."}
+    if start < today:
+        return {"error": f"Giriş tarihi geçmişte olamaz. Bugün {today.isoformat()}. Kullanıcıdan tarihi teyit et."}
+    if not isinstance(guest_count, int) or isinstance(guest_count, bool) or guest_count < 1:
+        return {"error": "Kişi sayısı en az 1 olmalıdır. Kullanıcıdan misafir sayısını iste."}
 
-    day_count = (end - start).days
+    nights = (end - start).days
+    if nights > MAX_NIGHTS:
+        return {"error": f"Tek rezervasyonda en fazla {MAX_NIGHTS} gece kalınabilir."}
 
-    # Mock Doluluk Senaryosu:
-    # Varsayalim ki 1 Agustos 2026 - 15 Agustos 2026 tarihleri arasinda tesis tamamen dolu.
-    busy_start = datetime.strptime("2026-08-01", "%Y-%m-%d")
-    busy_end = datetime.strptime("2026-08-15", "%Y-%m-%d")
-
-    # Cakisma kontrolü
-    # Eger aranan aralik dolu araliga denk geliyorsa dolu donelim.
-    overlap = max(start, busy_start) < min(end, busy_end)
-
-    # Kisi sayisi limiti: Maksimum 6 kisi kabul ediyoruz
-    if guest_count > 6:
+    if guest_count > MAX_GUESTS:
         return {
             "is_available": False,
-            "reason": "Tesisimiz tek seferde maksimum 6 misafir kabul edebilmektedir.",
-            "alternatives": [
-                {
-                    "start_date": start_date,
-                    "end_date": end_date,
-                    "total_price": day_count * 5000,
-                    "currency": "TRY",
-                    "note": "2 oda seklinde ayri rezervasyon yapabilirsiniz."
-                }
-            ]
+            "reason": f"Tesisimiz tek seferde en fazla {MAX_GUESTS} misafir kabul edebilmektedir.",
+            "alternatives": [],
         }
 
-    if overlap:
-        # Doluysa alternatif tarihler sunalim
-        # Alternatif 1: Dolu donemin hemen sonrasi
-        alt1_start = busy_end
-        alt1_end = alt1_start + timedelta(days=day_count)
-        
-        # Alternatif 2: Dolu donemin hemen oncesi
-        alt2_start = busy_start - timedelta(days=day_count)
-        alt2_end = busy_start
-
-        # Fiyatlandirma (kisi basi gunluk 1500 TL baz fiyat + 2000 TL sabit temizlik)
-        price_per_day = 1500 * guest_count
-        base_price = (day_count * price_per_day) + 2000
-
-        return {
-            "is_available": False,
-            "reason": f"{start_date} ile {end_date} tarihleri arasinda tesisimiz doludur.",
-            "alternatives": [
-                {
-                    "start_date": alt1_start.strftime("%Y-%m-%d"),
-                    "end_date": alt1_end.strftime("%Y-%m-%d"),
-                    "total_price": int(base_price),
-                    "currency": "TRY"
-                },
-                {
-                    "start_date": alt2_start.strftime("%Y-%m-%d"),
-                    "end_date": alt2_end.strftime("%Y-%m-%d"),
-                    "total_price": int(base_price * 0.95),  # Erken veya alternatif icin ufak bir indirim simülasyonu
-                    "currency": "TRY"
-                }
-            ]
-        }
-    else:
-        # Musaitse fiyatlandirma hesapla
-        price_per_day = 1800 * guest_count
-        total_price = (day_count * price_per_day) + 2500
+    overlap = max(start, BUSY_START) < min(end, BUSY_END)
+    if not overlap:
         return {
             "is_available": True,
-            "total_price": int(total_price),
-            "currency": "TRY"
+            "nights": nights,
+            "total_price": _price(nights, guest_count),
+            "currency": "TRY",
         }
+
+    # Doluysa aynı gece sayısında, dolu dönemin hemen sonrası ve öncesini öner.
+    candidates = [
+        (BUSY_END, BUSY_END + timedelta(days=nights)),
+        (BUSY_START - timedelta(days=nights), BUSY_START),
+    ]
+    alternatives = [
+        {
+            "start_date": s.isoformat(),
+            "end_date": e.isoformat(),
+            "nights": nights,
+            "total_price": _price(nights, guest_count),
+            "currency": "TRY",
+        }
+        for s, e in candidates
+        if s >= today
+    ]
+    return {
+        "is_available": False,
+        "reason": f"{start_date} ile {end_date} tarihleri arasında tesisimiz doludur.",
+        "alternatives": alternatives,
+    }
