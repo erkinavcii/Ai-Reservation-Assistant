@@ -80,6 +80,10 @@ python main.py --server
 Varsayılan olarak sunucu `http://127.0.0.1:8000` adresinde başlayacaktır. API dökümantasyonunuza `http://127.0.0.1:8000/docs` adresinden erişebilirsiniz.
 Sağlık kontrolü için `GET /health` anahtar istemez.
 
+#### Konuşma hafızası
+
+Konuşmalar ve çıkarılan rezervasyon bilgileri varsayılan olarak `data/sessions.db` (SQLite) dosyasına yazılır; sunucu yeniden başlasa da misafir kaldığı yerden devam eder. `SESSION_RETENTION_DAYS` (varsayılan 30) gündür hareketsiz konuşmalar kişisel veri gereğinden uzun tutulmasın diye silinir. Dosya kişisel veri içerir, repoya eklenmez (`.gitignore`) ve yedeklenirken buna göre korunmalıdır. Kilitler süreç içi olduğu için sunucuyu tek worker ile çalıştırın. Eski davranış için `SESSION_STORE=memory`.
+
 ### WhatsApp modu (isteğe bağlı)
 
 Mevcut `/chat` API'si ve CLI olduğu gibi kalır; WhatsApp ayrı bir giriş noktasıyla çalışır:
