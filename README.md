@@ -40,10 +40,15 @@ pip install -r requirements.txt
 ```
 
 ### 2. Yapılandırma (`.env`)
-Proje kök dizinindeki `.env` dosyasını açıp kendi **DeepSeek API Key** bilginizi tanımlayın:
+`.env.example` dosyasını `.env` olarak kopyalayıp **DeepSeek API Key** ve **API erişim anahtarını** tanımlayın:
 ```env
 DEEPSEEK_API_KEY=your_real_deepseek_api_key
+# Zorunlu: istemciler bunu X-API-Key başlığında gönderir
+API_AUTH_TOKEN=uzun-rastgele-bir-deger
 ```
+Anahtar üretmek için: `python -c "import secrets; print(secrets.token_urlsafe(32))"`.
+`API_AUTH_TOKEN` tanımlı değilse sunucu açılmaz (yalnızca yerel deneme için `ALLOW_NO_AUTH=true`).
+Saat dilimi `TIMEZONE` (varsayılan `Europe/Istanbul`), LLM zaman aşımı `LLM_TIMEOUT_SECONDS` (varsayılan 30) ile ayarlanır.
 
 ### 3. Etkileşimli CLI ile Test Etme (Hızlı Başlangıç)
 FastAPI sunucusunu başlatmadan önce asistanın eksik parametreleri nasıl kovaladığını terminal üzerinden canlı olarak test edebilirsiniz:
@@ -58,14 +63,22 @@ python main.py
 python main.py --server
 ```
 Varsayılan olarak sunucu `http://127.0.0.1:8000` adresinde başlayacaktır. API dökümantasyonunuza `http://127.0.0.1:8000/docs` adresinden erişebilirsiniz.
+Sağlık kontrolü için `GET /health` anahtar istemez.
+
+### 5. Testler
+```bash
+pip install -r requirements.txt -r requirements-dev.txt
+python -m unittest discover -s tests -t .
+```
+Testler gerçek DeepSeek API'sine gitmez; sahte bir istemci kullanır.
 
 ---
 
 ## 🛜 Webhook API Kullanım Örneği
 
-Asistanınızı WhatsApp (örn. Twilio Webhook veya Meta Cloud) ya da web sitenizin chat balonuna bağlamak için `/chat` endpoint'ine POST isteği atmanız yeterlidir:
+Asistanınızı WhatsApp (örn. Twilio Webhook veya Meta Cloud) ya da web sitenizin chat balonuna bağlamak için `/chat` endpoint'ine `X-API-Key` başlığıyla POST isteği atmanız yeterlidir:
 
-**İstek (POST `/chat`):**
+**İstek (POST `/chat`, başlık `X-API-Key: <API_AUTH_TOKEN>`):**
 ```json
 {
   "session_id": "+905551234567",
