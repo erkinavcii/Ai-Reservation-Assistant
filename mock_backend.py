@@ -7,10 +7,10 @@ from datetime import date, datetime, timedelta
 from typing import Dict, Any, Optional
 from zoneinfo import ZoneInfo
 
+from availability_rules import validate_request
 from config import TIMEZONE
 
 MAX_GUESTS = 6
-MAX_NIGHTS = 60
 NIGHTLY_PRICE_PER_GUEST = 1800
 CLEANING_FEE = 2500
 
@@ -21,15 +21,6 @@ BUSY_END = date(2026, 8, 15)
 
 def _today() -> date:
     return datetime.now(ZoneInfo(TIMEZONE)).date()
-
-
-def _parse(value: Any) -> Optional[date]:
-    if not isinstance(value, str):
-        return None
-    try:
-        return datetime.strptime(value, "%Y-%m-%d").date()
-    except ValueError:
-        return None
 
 
 def _price(nights: int, guest_count: int) -> int:
@@ -47,21 +38,10 @@ def check_reservation_status(start_date: str, end_date: str, guest_count: int,
     today: Testler için; verilmezse tesisin saat dilimindeki bugün kullanılır.
     """
     today = today or _today()
-    start = _parse(start_date)
-    end = _parse(end_date)
-
-    if start is None or end is None:
-        return {"error": "Geçersiz tarih formatı. Tarihler YYYY-MM-DD formatında olmalıdır."}
-    if start >= end:
-        return {"error": "Giriş tarihi, çıkış tarihinden önce olmalıdır."}
-    if start < today:
-        return {"error": f"Giriş tarihi geçmişte olamaz. Bugün {today.isoformat()}. Kullanıcıdan tarihi teyit et."}
-    if not isinstance(guest_count, int) or isinstance(guest_count, bool) or guest_count < 1:
-        return {"error": "Kişi sayısı en az 1 olmalıdır. Kullanıcıdan misafir sayısını iste."}
-
-    nights = (end - start).days
-    if nights > MAX_NIGHTS:
-        return {"error": f"Tek rezervasyonda en fazla {MAX_NIGHTS} gece kalınabilir."}
+    error, parsed = validate_request(start_date, end_date, guest_count, today)
+    if error:
+        return error
+    start, end, nights = parsed
 
     if guest_count > MAX_GUESTS:
         return {
