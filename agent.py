@@ -73,19 +73,20 @@ class ReservationAgent:
     def process_message(self, session: ChatSession, user_message: str) -> str:
         """Kullanici mesajini isler ve DeepSeek modelini kullanarak cevap doner."""
         print(f"\n[AGENT LOG] Session ID: {Fore.CYAN}{session.session_id}{Style.RESET_ALL} | Girdi: {Fore.YELLOW}'{user_message}'{Style.RESET_ALL}")
-        
-        # Eger oturum yeni ise sistem mesajini en basa ekleyelim
-        if not session.messages:
-            session.messages.append({"role": "system", "content": get_system_prompt()})
-        else:
-            # Sistem promptunu güncel tarih icerecek sekilde guncelleyelim (istege bagli)
-            session.messages[0] = {"role": "system", "content": get_system_prompt()}
 
-        # Kullanicinin yeni mesajini gecmise ekle
-        session.add_message("user", user_message)
+        with session.lock:
+            # Eger oturum yeni ise sistem mesajini en basa ekleyelim
+            if not session.messages:
+                session.messages.append({"role": "system", "content": get_system_prompt()})
+            else:
+                # Sistem promptunu güncel tarih icerecek sekilde guncelleyelim
+                session.messages[0] = {"role": "system", "content": get_system_prompt()}
 
-        # DeepSeek API'sini cagir
-        return self._call_deepseek_with_tools(session)
+            # Kullanicinin yeni mesajini gecmise ekle
+            session.add_message("user", user_message)
+
+            # DeepSeek API'sini cagir
+            return self._call_deepseek_with_tools(session)
 
     def _call_deepseek_with_tools(self, session: ChatSession, depth: int = 0) -> str:
         # Sonsuz dongu korumasi (en fazla 3 ardisik tool cagrisina izin verelim)
@@ -114,8 +115,20 @@ class ReservationAgent:
 
         # Eger model bir tool cagirmak istedi ise
         if tool_calls:
-            # Modelin tool cagrisini mesaja donusturup gecmise ekleyelim
-            session.messages.append(response_message)
+            # Modelin tool cagrisini duz bir dict olarak gecmise ekleyelim.
+            # (SDK nesnesi eklemek, gecmis kirpilirken TypeError ile oturumu kalici bozuyordu.)
+            session.append({
+                "role": "assistant",
+                "content": response_message.content or "",
+                "tool_calls": [
+                    {
+                        "id": tc.id,
+                        "type": "function",
+                        "function": {"name": tc.function.name, "arguments": tc.function.arguments},
+                    }
+                    for tc in tool_calls
+                ],
+            })
 
             for tool_call in tool_calls:
                 function_name = tool_call.function.name
@@ -144,7 +157,7 @@ class ReservationAgent:
                     print(f"[AGENT LOG] API Yaniti: {Fore.BLUE}{api_result}{Style.RESET_ALL}")
                     
                     # Tool sonucunu mesaj gecmisine ekle
-                    session.messages.append({
+                    session.append({
                         "role": "tool",
                         "tool_call_id": tool_call.id,
                         "name": function_name,
