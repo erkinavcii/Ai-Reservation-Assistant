@@ -1,7 +1,9 @@
 import json
 from datetime import datetime
 from typing import Dict, Any, List, Optional
-from config import get_openai_client, DEEPSEEK_MODEL
+from zoneinfo import ZoneInfo
+import openai
+from config import get_openai_client, DEEPSEEK_MODEL, TIMEZONE
 from session_manager import ChatSession
 import mock_backend
 from colorama import Fore, Style, init
@@ -42,7 +44,8 @@ RESERVATION_TOOL = {
 
 def get_system_prompt() -> str:
     """Dinamik olarak bugunun tarihini iceren sistem promptunu uretir."""
-    today = datetime.now().strftime("%Y-%m-%d")
+    # Sunucu UTC'de calissa bile "bugun" tesisin saat dilimine gore hesaplanir
+    today = datetime.now(ZoneInfo(TIMEZONE)).strftime("%Y-%m-%d")
     return f"""Sen, Villa Natura Turizm Tesisimiz için çalışan profesyonel, cana yakın ve kibar bir Yapay Zeka Rezervasyon Asistanısın (Agent).
 Görevin, müşterilerin rezervasyon taleplerini toplamak, müsaitlik kontrolü yapmak ve onları rezervasyona yönlendirmektir.
 
@@ -103,11 +106,12 @@ class ReservationAgent:
                 tool_choice="auto",
                 temperature=0.3  # Rezervasyon kararlarinda daha tutarli olması icin dusuk sicaklik
             )
+        except openai.AuthenticationError as e:
+            print(f"{Fore.RED}[AGENT ERROR] DeepSeek API anahtari gecersiz: {e}{Style.RESET_ALL}")
+            # Musteriye anahtar/.env detayi gosterilmez; sorun sunucu loguna yazilir
+            return "Sistemimizde su anda bir baglanti sorunu var, size birazdan yardimci olacagim."
         except Exception as e:
-            print(f"{Fore.RED}[AGENT ERROR] DeepSeek API hatasi: {e}{Style.RESET_ALL}")
-            # API Key hatasi uyarisi
-            if "sk-placeholder" in str(e) or "api_key" in str(e).lower() or "401" in str(e):
-                return "⚠️ Hata: Lütfen geçerli bir DeepSeek API anahtarı girin. Proje dizinindeki `.env` dosyasını düzenleyebilirsiniz."
+            print(f"{Fore.RED}[AGENT ERROR] DeepSeek API hatasi: {type(e).__name__}: {e}{Style.RESET_ALL}")
             return "Sistemimizde su anda bir baglanti sorunu var, size birazdan yardimci olacagim."
 
         response_message = response.choices[0].message
@@ -130,40 +134,17 @@ class ReservationAgent:
                 ],
             })
 
+            # Her tool_call'a mutlaka bir tool yaniti eklenmeli; aksi halde API sonraki istekte hata verir.
             for tool_call in tool_calls:
-                function_name = tool_call.function.name
-                function_args = json.loads(tool_call.function.arguments)
-                
-                print(f"[AGENT LOG] Model Tool Tetikledi: {Fore.GREEN}{function_name}{Style.RESET_ALL} ile argümanlar: {Fore.GREEN}{function_args}{Style.RESET_ALL}")
-                
-                if function_name == "check_reservation_status":
-                    # Parametreleri guvenli sekilde alalim
-                    start_date = function_args.get("start_date")
-                    end_date = function_args.get("end_date")
-                    guest_count = function_args.get("guest_count")
-                    
-                    # Session state guncelle
-                    session.state["start_date"] = start_date
-                    session.state["end_date"] = end_date
-                    session.state["guest_count"] = guest_count
-                    
-                    # Mock backend'i cagir
-                    api_result = mock_backend.check_reservation_status(
-                        start_date=start_date,
-                        end_date=end_date,
-                        guest_count=int(guest_count) if guest_count else 0
-                    )
-                    
-                    print(f"[AGENT LOG] API Yaniti: {Fore.BLUE}{api_result}{Style.RESET_ALL}")
-                    
-                    # Tool sonucunu mesaj gecmisine ekle
-                    session.append({
-                        "role": "tool",
-                        "tool_call_id": tool_call.id,
-                        "name": function_name,
-                        "content": json.dumps(api_result)
-                    })
-            
+                api_result = self._run_tool(session, tool_call.function.name, tool_call.function.arguments)
+                print(f"[AGENT LOG] API Yaniti: {Fore.BLUE}{api_result}{Style.RESET_ALL}")
+                session.append({
+                    "role": "tool",
+                    "tool_call_id": tool_call.id,
+                    "name": tool_call.function.name,
+                    "content": json.dumps(api_result, ensure_ascii=False)
+                })
+
             # Guncellenmis gecmis ile modeli tekrar cagir (Recursive)
             return self._call_deepseek_with_tools(session, depth + 1)
         
@@ -174,3 +155,40 @@ class ReservationAgent:
             return assistant_reply
         
         return "Size nasil yardimci olabilirim?"
+
+    def _run_tool(self, session: ChatSession, function_name: str, raw_arguments: str) -> Dict[str, Any]:
+        """Bir tool cagrisini guvenli sekilde calistirir. Hatali argumanlar veya
+        bilinmeyen tool icin modele aciklayici bir hata dondurur, istisna firlatmaz."""
+        try:
+            function_args = json.loads(raw_arguments or "{}")
+            if not isinstance(function_args, dict):
+                raise ValueError("argumanlar bir JSON nesnesi degil")
+        except (json.JSONDecodeError, ValueError) as e:
+            print(f"{Fore.RED}[AGENT ERROR] Gecersiz tool argumani: {e}{Style.RESET_ALL}")
+            return {"error": "Arac argumanlari okunamadi. Tarihleri ve kisi sayisini kullanicidan tekrar teyit et."}
+
+        print(f"[AGENT LOG] Model Tool Tetikledi: {Fore.GREEN}{function_name}{Style.RESET_ALL} ile argümanlar: {Fore.GREEN}{function_args}{Style.RESET_ALL}")
+
+        if function_name != "check_reservation_status":
+            return {"error": f"Bilinmeyen arac: {function_name}"}
+
+        start_date = function_args.get("start_date")
+        end_date = function_args.get("end_date")
+        try:
+            guest_count = int(function_args.get("guest_count"))
+        except (TypeError, ValueError):
+            return {"error": "Kisi sayisi eksik veya gecersiz. Kullanicidan misafir sayisini iste."}
+
+        session.state["start_date"] = start_date
+        session.state["end_date"] = end_date
+        session.state["guest_count"] = guest_count
+
+        try:
+            return mock_backend.check_reservation_status(
+                start_date=start_date,
+                end_date=end_date,
+                guest_count=guest_count,
+            )
+        except Exception as e:
+            print(f"{Fore.RED}[AGENT ERROR] Musaitlik servisi hatasi: {type(e).__name__}: {e}{Style.RESET_ALL}")
+            return {"error": "Musaitlik sistemine su an ulasilamiyor. Kullaniciya kisa sure sonra donus yapilacagini soyle."}
