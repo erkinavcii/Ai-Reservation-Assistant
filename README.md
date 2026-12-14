@@ -80,6 +80,22 @@ python main.py --server
 Varsayılan olarak sunucu `http://127.0.0.1:8000` adresinde başlayacaktır. API dökümantasyonunuza `http://127.0.0.1:8000/docs` adresinden erişebilirsiniz.
 Sağlık kontrolü için `GET /health` anahtar istemez.
 
+### WhatsApp modu (isteğe bağlı)
+
+Mevcut `/chat` API'si ve CLI olduğu gibi kalır; WhatsApp ayrı bir giriş noktasıyla çalışır:
+
+```bash
+python whatsapp_app.py     # .env içinde WHATSAPP_ENABLED=true olmalı
+```
+
+Meta (WhatsApp Cloud API) panelinde webhook adresi `https://<sunucu>/whatsapp/webhook`, doğrulama metni `WHATSAPP_VERIFY_TOKEN` olur ve `messages` alanına abone olunur.
+
+* Her POST, `X-Hub-Signature-256` imzası `WHATSAPP_APP_SECRET` ile doğrulanmadan işlenmez.
+* Meta aynı mesajı tekrar gönderirse bir kez cevaplanır; okundu/iletildi bildirimleri atlanır.
+* Her numaranın kendi oturumu vardır (`wa:<numara>`); loglarda numaraların yalnızca son 4 hanesi görünür.
+* Yazı dışındaki mesajlara (ses, fotoğraf) kibar bir "yalnızca yazılı mesaj" cevabı gider.
+* Deneme için `WHATSAPP_ALLOWED_NUMBERS` ile yalnızca kendi numaranıza, `WHATSAPP_DRY_RUN=true` ile hiç kimseye cevap gönderilmeden çalıştırabilirsiniz.
+
 ### 5. Testler
 ```bash
 pip install -r requirements.txt -r requirements-dev.txt
