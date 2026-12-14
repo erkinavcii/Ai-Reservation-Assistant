@@ -100,12 +100,23 @@ Meta (WhatsApp Cloud API) panelinde webhook adresi `https://<sunucu>/whatsapp/we
 * Yazı dışındaki mesajlara (ses, fotoğraf) kibar bir "yalnızca yazılı mesaj" cevabı gider.
 * Deneme için `WHATSAPP_ALLOWED_NUMBERS` ile yalnızca kendi numaranıza, `WHATSAPP_DRY_RUN=true` ile hiç kimseye cevap gönderilmeden çalıştırabilirsiniz.
 
+### Docker ile çalıştırma
+
+```bash
+cp .env.example .env               # değerleri doldurun (API_AUTH_TOKEN zorunlu)
+docker compose up -d --build       # /chat API'si, port 8000
+docker compose --profile whatsapp up -d --build   # + WhatsApp modu, port 8001
+```
+
+Konuşma veritabanı `asistan-data` isimli volume'de durur; konteyner yeniden başlasa veya güncellense de silinmez. API ve WhatsApp modu ayrı veritabanı dosyası kullanır. İmaj root olmayan kullanıcıyla çalışır ve `/health` üzerinden sağlık kontrolü yapar.
+
 ### 5. Testler
 ```bash
 pip install -r requirements.txt -r requirements-dev.txt
 python -m unittest discover -s tests -t .
 ```
 Testler gerçek DeepSeek API'sine gitmez; sahte bir istemci kullanır.
+GitHub Actions her push'ta testleri Python 3.11, 3.12 ve 3.13 ile çalıştırır, ardından Docker imajını kurup `/health` kontrolü yapar.
 
 ---
 
