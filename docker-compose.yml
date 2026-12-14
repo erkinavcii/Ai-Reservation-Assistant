@@ -1,0 +1,38 @@
+# Ayarlar .env dosyasından okunur (bkz. .env.example).
+#   docker compose up -d                        # yalnızca /chat API'si
+#   docker compose --profile whatsapp up -d     # API + WhatsApp modu
+services:
+  api:
+    build: .
+    image: rezervasyon-asistani
+    env_file: .env
+    environment:
+      PORT: "8000"
+      SESSION_DB_PATH: /app/data/sessions.db
+    ports:
+      - "8000:8000"
+    volumes:
+      - asistan-data:/app/data
+    restart: unless-stopped
+
+  whatsapp:
+    profiles: ["whatsapp"]
+    image: rezervasyon-asistani
+    build: .
+    command: ["python", "whatsapp_app.py"]
+    env_file: .env
+    environment:
+      PORT: "8001"
+      WHATSAPP_PORT: "8001"
+      # Ayrı dosya: iki süreç aynı konuşmayı aynı anda yazmasın.
+      SESSION_DB_PATH: /app/data/whatsapp-sessions.db
+    ports:
+      - "8001:8001"
+    volumes:
+      - asistan-data:/app/data
+    restart: unless-stopped
+
+# İsimli volume: imajdaki /app/data sahipliğini (root olmayan kullanıcı) korur.
+# Bind mount (./data) kullanılırsa klasör uid 10001'e yazılabilir olmalı.
+volumes:
+  asistan-data:

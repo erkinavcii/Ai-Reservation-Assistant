@@ -1,0 +1,13 @@
+.git
+.github
+.env
+.env.*
+data/
+*.db
+*.db-*
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+tests/
+chrome-extension/
