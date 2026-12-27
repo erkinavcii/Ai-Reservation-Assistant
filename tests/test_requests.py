@@ -119,6 +119,17 @@ class StoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.store.set_status(first["id"], "onaylandı")
 
+    def test_stats_show_what_the_assistant_brought_in(self):
+        for guest in ("a", "a", "b"):
+            self.store.add_message(guest)
+        won = self.store.save_request("a", BOOKING, start_date="2027-04-01", end_date="2027-04-05", total_price=24000)
+        self.store.save_request("b", BOOKING, start_date="2027-05-01", end_date="2027-05-05", total_price=30000)
+        self.store.set_status(won["id"], "confirmed")
+        stats = self.store.stats()
+        self.assertEqual((stats["guests"], stats["messages"]), (2, 3))
+        self.assertEqual({r["status"]: r["total_price"] for r in stats["requests"]}, {"confirmed": 24000, "new": 30000})
+        self.assertEqual(self.store.competing_requests("c", "2027-04-01", "2027-04-05"), 0)   # kapanmış talep yarışmaz
+
     def test_competing_requests_only_overlapping_recent_and_open(self):
         self.store.save_request("a", BOOKING, start_date="2027-04-01", end_date="2027-04-05")
         count = self.store.competing_requests

@@ -106,14 +106,14 @@ def clear_session(session_id: str = Body(..., embed=True, min_length=1, max_leng
 
 
 @app.get("/requests", dependencies=[Depends(require_api_key)])
-def list_requests(status: Optional[Literal["new", "in_progress", "done"]] = None,
+def list_requests(status: Optional[Literal["new", "in_progress", "confirmed", "done"]] = None,
                   limit: int = Query(100, ge=1, le=500)) -> List[Dict[str, Any]]:
     """Yetkilinin ilgileneceği rezervasyon talepleri ve iletilen konular, yeniden eskiye."""
     return agent.store.list_requests(status, limit)
 
 
 @app.post("/requests/{request_id}/status", dependencies=[Depends(require_api_key)])
-def update_request(request_id: int, status: Literal["new", "in_progress", "done"] = Body(..., embed=True)):
+def update_request(request_id: int, status: Literal["new", "in_progress", "confirmed", "done"] = Body(..., embed=True)):
     if not agent.store.set_status(request_id, status):
         raise HTTPException(status_code=404, detail="Talep bulunamadı.")
     return {"status": "success"}
@@ -121,7 +121,7 @@ def update_request(request_id: int, status: Literal["new", "in_progress", "done"
 
 @app.get("/stats", dependencies=[Depends(require_api_key)])
 def stats(days: int = Query(30, ge=1, le=365)) -> Dict[str, Any]:
-    """Model kullanımı (token) ve talep sayıları."""
+    """Yazan misafir, mesaj, talep ve token sayıları; onaylanan taleplerin toplam tutarı."""
     return agent.store.stats(days)
 
 

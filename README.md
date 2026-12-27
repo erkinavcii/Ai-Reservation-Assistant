@@ -84,8 +84,8 @@ Bütün uçlar `X-API-Key: <API_AUTH_TOKEN>` ister, yalnızca `/health` açıkt�
 | :--- | :--- |
 | `POST /chat` | `{"session_id", "message"}` alır, `{"response", "extracted_state"}` döner. `response` boşsa misafire bir şey göstermeyin. |
 | `GET /requests?status=new` | Yetkiliyi bekleyen talepler |
-| `POST /requests/{id}/status` | `{"status": "in_progress"}` veya `"done"` |
-| `GET /stats?days=30` | Token kullanımı ve talep sayıları |
+| `POST /requests/{id}/status` | `in_progress`, `confirmed` (rezervasyona dönüştü) veya `done` |
+| `GET /stats?days=30` | Yazan misafir, mesaj, talep ve token sayıları; onaylanan taleplerin tutarı |
 | `POST /session/clear` | Konuşmayı siler; `delete_requests: true` ile talepleri de |
 
 ## Yetkiliye haber

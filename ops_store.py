@@ -3,6 +3,7 @@
 Konuşma deposundan ayrıdır; API ve WhatsApp modu aynı dosyayı paylaşabilir.
 Talepler kişisel veri içerir ve REQUEST_RETENTION_DAYS sonunda silinir.
 """
+import hashlib
 import os
 import sqlite3
 import threading
@@ -12,7 +13,9 @@ from typing import Any, Callable, Dict, List, Optional
 
 BOOKING = "booking"
 HANDOFF = "handoff"
-STATUSES = ("new", "in_progress", "done")
+# confirmed: rezervasyona dönüştü, done: başka şekilde kapandı
+STATUSES = ("new", "in_progress", "confirmed", "done")
+CLOSED = "('confirmed', 'done')"
 # Kapatılmamış bir konu bu süreden sonra yine gündeme gelirse yetkiliye tekrar haber verilir.
 REMIND_AFTER_SECONDS = 6 * 3600
 
@@ -44,6 +47,12 @@ CREATE TABLE IF NOT EXISTS usage (
     cached_tokens     INTEGER NOT NULL DEFAULT 0,
     completion_tokens INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (day, model)
+);
+CREATE TABLE IF NOT EXISTS activity (
+    day      TEXT NOT NULL,
+    guest    TEXT NOT NULL,
+    messages INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (day, guest)
 );
 """
 
@@ -80,7 +89,7 @@ class OpsStore:
             self._delete_expired(now)
             reason = details.get("reason", "")
             row = self._conn.execute(
-                "SELECT * FROM requests WHERE session_id=? AND kind=? AND status!='done' "
+                f"SELECT * FROM requests WHERE session_id=? AND kind=? AND status NOT IN {CLOSED} "
                 "AND (kind=? OR reason=?) ORDER BY id DESC LIMIT 1",
                 (session_id, kind, BOOKING, reason),
             ).fetchone()
@@ -132,7 +141,7 @@ class OpsStore:
         """Aynı geceler için başka misafirlerden gelen açık ve yeni talep sayısı."""
         with self._lock:
             return self._conn.execute(
-                "SELECT COUNT(*) FROM requests WHERE kind=? AND status!='done' AND session_id!=? "
+                f"SELECT COUNT(*) FROM requests WHERE kind=? AND status NOT IN {CLOSED} AND session_id!=? "
                 "AND start_date<? AND end_date>? AND updated_at>?",
                 (BOOKING, session_id, end_date, start_date, self._clock() - within_seconds),
             ).fetchone()[0]
@@ -159,6 +168,14 @@ class OpsStore:
                 "completion_tokens=completion_tokens+excluded.completion_tokens",
                 (self._day(), model, prompt, cached, completion))
 
+    def add_message(self, session_id: str) -> None:
+        """Gelen mesajı sayar. Numara yerine özeti saklanır."""
+        guest = hashlib.sha256(session_id.encode()).hexdigest()[:16]
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO activity VALUES (?, ?, 1) ON CONFLICT(day, guest) DO UPDATE SET messages=messages+1",
+                (self._day(), guest))
+
     def calls_today(self) -> int:
         with self._lock:
             return self._conn.execute("SELECT COALESCE(SUM(calls), 0) FROM usage WHERE day=?",
@@ -175,7 +192,10 @@ class OpsStore:
             requests = self._conn.execute(
                 "SELECT kind, status, COUNT(*) AS count, COALESCE(SUM(total_price), 0) AS total_price "
                 "FROM requests WHERE created_at>=? GROUP BY kind, status", (since,)).fetchall()
-        return {"days": days, "usage": [dict(r) for r in usage], "requests": [dict(r) for r in requests]}
+            guests, messages = self._conn.execute(
+                "SELECT COUNT(DISTINCT guest), COALESCE(SUM(messages), 0) FROM activity WHERE day>=?",
+                (since_day,)).fetchone()
+        return {"days": days, "guests": guests, "messages": messages, "usage": [dict(r) for r in usage], "requests": [dict(r) for r in requests]}
 
     def close(self) -> None:
         with self._lock:

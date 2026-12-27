@@ -69,6 +69,7 @@ class ReservationAgent:
         state = session.state
         state["language"] = language = texts.detect_language(user_message, state.get("language"))
         toolbox = ToolBox(session, self.store, self.notifier, now)
+        self.store.add_message(session.session_id)
 
         if self._over_limit(session, now):
             return self._limit_reply(session, toolbox, now)
