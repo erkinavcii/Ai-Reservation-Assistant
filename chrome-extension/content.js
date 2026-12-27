@@ -8,26 +8,23 @@ const SELECTORS = {
     incomingClass: 'incoming', // Gelen mesajı belirten sınıf adı (veya kontrol mekanizması)
     messageText: '.message-text', // Mesaj metni element seçici
     textarea: 'textarea#messageText, textarea.chat-input, .messaging-input-area textarea', // Mesaj yazma kutusu
-    sendButton: '.send-button, .messaging-input-area button, button[type="submit"]', // Gönder butonu
     usernameHeader: '.chat-partner-name, .messaging-title-area h3' // Konuşulan kişinin adı
 };
 
 // Global Durum
 let isBotActive = true;
-let isAutoSendEnabled = false; // Güvenlik amacıyla varsayılan olarak kapalı (Yarı otomatik / Copilot modu)
 let backendUrl = "http://localhost:8000/chat";
 let apiKey = "";
 let lastProcessedMessageId = "";
 
 // Chrome Storage'dan ayarları yükle
 function loadSettings() {
-    chrome.storage.local.get(['isBotActive', 'isAutoSendEnabled', 'backendUrl', 'apiKey'], (result) => {
+    chrome.storage.local.get(['isBotActive', 'backendUrl', 'apiKey'], (result) => {
         if (result.isBotActive !== undefined) isBotActive = result.isBotActive;
-        if (result.isAutoSendEnabled !== undefined) isAutoSendEnabled = result.isAutoSendEnabled;
         if (result.backendUrl !== undefined) backendUrl = result.backendUrl;
         if (result.apiKey !== undefined) apiKey = result.apiKey;
 
-        console.log("🤖 Ayarlar Yüklendi:", { isBotActive, isAutoSendEnabled, backendUrl });
+        console.log("🤖 Ayarlar Yüklendi:", { isBotActive, backendUrl });
         updateControlUI();
     });
 }
@@ -60,10 +57,6 @@ function injectControlUI() {
             <input type="checkbox" id="ai-active-checkbox" ${isBotActive ? 'checked' : ''} style="cursor:pointer;">
             <label for="ai-active-checkbox" style="font-weight:bold; cursor:pointer;">AI Asistan Aktif</label>
         </div>
-        <div style="display:flex; align-items:center; gap:5px;">
-            <input type="checkbox" id="ai-autosend-checkbox" ${isAutoSendEnabled ? 'checked' : ''} style="cursor:pointer;">
-            <label for="ai-autosend-checkbox" style="font-weight:bold; color:#d93025; cursor:pointer;">Oto-Gönder (Tehlikeli!)</label>
-        </div>
         <span id="ai-status-badge" style="font-weight:bold; color:#188038;">● Hazır</span>
     `;
 
@@ -76,18 +69,11 @@ function injectControlUI() {
         chrome.storage.local.set({ isBotActive });
         showStatus(isBotActive ? "Hazır" : "Devre Dışı", isBotActive ? "#188038" : "#70757a");
     });
-
-    document.getElementById('ai-autosend-checkbox').addEventListener('change', (e) => {
-        isAutoSendEnabled = e.target.checked;
-        chrome.storage.local.set({ isAutoSendEnabled });
-    });
 }
 
 function updateControlUI() {
     const activeCb = document.getElementById('ai-active-checkbox');
-    const autoCb = document.getElementById('ai-autosend-checkbox');
     if (activeCb) activeCb.checked = isBotActive;
-    if (autoCb) autoCb.checked = isAutoSendEnabled;
     showStatus(isBotActive ? "Hazır" : "Devre Dışı", isBotActive ? "#188038" : "#70757a");
 }
 
@@ -137,7 +123,6 @@ function checkNewMessages() {
         const usernameEl = document.querySelector(SELECTORS.usernameHeader);
         const username = usernameEl ? usernameEl.innerText.trim().replace(/\s+/g, '_') : "sahibinden_user";
 
-        console.log(`🤖 Yeni Gelen Mesaj [${username}]: "${messageContent}"`);
         processWithAI(username, messageContent);
     }
 }
@@ -163,9 +148,12 @@ function processWithAI(username, message) {
         return response.json();
     })
     .then(data => {
-        console.log("🤖 AI Yanıtı:", data);
+        // Boş cevap: sunucu mesaj sınırına ulaştı, yazılacak bir şey yok.
+        if (!data.response) {
+            showStatus("Yanıt Yok", "#70757a");
+            return;
+        }
         writeResponseToTextarea(data.response);
-        showStatus("Yanıt Hazır", "#188038");
     })
     .catch(err => {
         console.error("❌ AI Bağlantı Hatası:", err);
@@ -191,25 +179,11 @@ function writeResponseToTextarea(replyText) {
     textarea.style.height = 'auto';
     textarea.style.height = textarea.scrollHeight + 'px';
 
-    if (isAutoSendEnabled) {
-        const sendBtn = document.querySelector(SELECTORS.sendButton);
-        if (sendBtn) {
-            console.log("🚀 Oto-gönderim tetikleniyor...");
-            setTimeout(() => {
-                sendBtn.click();
-                showStatus("Yanıt Gönderildi", "#188038");
-            }, 1000);
-        } else {
-            console.warn("⚠️ Gönder butonu bulunamadı!");
-        }
-    } else {
-        // Kullanıcı onaylayıp gönder butonuna kendisi basacak
-        showStatus("Gönderim Bekleniyor", "#f9ab00");
-        
-        // Kutuyu belirginleştir
-        textarea.style.border = "2px solid #f9ab00";
-        textarea.style.backgroundColor = "#fffdf4";
-    }
+    // Mesajı her zaman kullanıcı okuyup kendisi gönderir. Otomatik gönderim
+    // sahibinden.com kurallarına aykırı olduğu için bilerek yoktur.
+    showStatus("Gönderim Bekleniyor", "#f9ab00");
+    textarea.style.border = "2px solid #f9ab00";
+    textarea.style.backgroundColor = "#fffdf4";
 }
 
 // Sayfa Değişikliklerini MutationObserver ile İzleme
