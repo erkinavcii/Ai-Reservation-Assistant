@@ -130,6 +130,17 @@ class StoreTests(unittest.TestCase):
         self.assertEqual({r["status"]: r["total_price"] for r in stats["requests"]}, {"confirmed": 24000, "new": 30000})
         self.assertEqual(self.store.competing_requests("c", "2027-04-01", "2027-04-05"), 0)   # kapanmış talep yarışmaz
 
+    def test_message_counts_are_deleted_with_the_guest_and_after_the_retention_period(self):
+        now = [1_800_000_000.0]
+        store = OpsStore(retention_days=180, clock=lambda: now[0])
+        store.add_message("a")
+        store.add_message("b")
+        store.delete_session_requests("a")
+        self.assertEqual(store.stats()["guests"], 1)
+        now[0] += 181 * 86400
+        store.add_message("c")
+        self.assertEqual(store.stats(days=365)["guests"], 1)   # b'nin kaydı silindi, yalnız c kaldı
+
     def test_competing_requests_only_overlapping_recent_and_open(self):
         self.store.save_request("a", BOOKING, start_date="2027-04-01", end_date="2027-04-05")
         count = self.store.competing_requests

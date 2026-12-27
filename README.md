@@ -112,7 +112,7 @@ Meta, 1 Ekim 2026'dan beri numara başına ayda ilk 1.000 yanıtı ücretsiz ver
 ## Kişisel veriler
 
 * Loglarda numaranın yalnızca son 4 hanesi bulunur, mesaj metni bulunmaz.
-* Konuşmalar 30 gün (`SESSION_RETENTION_DAYS`), talepler 180 gün (`REQUEST_RETENTION_DAYS`) sonra silinir. `data/` klasörü repoya girmez.
+* Konuşmalar 30 gün (`SESSION_RETENTION_DAYS`), talepler ve misafir başına mesaj sayıları 180 gün (`REQUEST_RETENTION_DAYS`) sonra silinir. `data/` klasörü repoya girmez.
 * Mesajlar seçtiğiniz model sağlayıcısına gider. Aydınlatma metninin adresini `tesis/property.json` içindeki `privacy_url` alanına yazın; ilk cevaba eklenir.
 * İlk cevapta karşıdakinin yapay zekâ olduğu söylenir.
 

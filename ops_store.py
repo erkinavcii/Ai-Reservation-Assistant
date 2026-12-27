@@ -146,13 +146,21 @@ class OpsStore:
                 (BOOKING, session_id, end_date, start_date, self._clock() - within_seconds),
             ).fetchone()[0]
 
+    @staticmethod
+    def _guest_key(session_id: str) -> str:
+        return hashlib.sha256(session_id.encode()).hexdigest()[:16]
+
     def delete_session_requests(self, session_id: str) -> int:
+        """Misafirin taleplerini ve mesaj sayılarını siler, silinen talep sayısını döndürür."""
         with self._lock:
+            self._conn.execute("DELETE FROM activity WHERE guest=?", (self._guest_key(session_id),))
             return self._conn.execute("DELETE FROM requests WHERE session_id=?", (session_id,)).rowcount
 
     def _delete_expired(self, now: float) -> None:
         if self.retention_days > 0:
             self._conn.execute("DELETE FROM requests WHERE updated_at<?", (now - self.retention_days * 86400,))
+            oldest = datetime.fromtimestamp(now - self.retention_days * 86400, timezone.utc).strftime("%Y-%m-%d")
+            self._conn.execute("DELETE FROM activity WHERE day<?", (oldest,))
 
     # --- Kullanım -----------------------------------------------------------
 
@@ -169,12 +177,13 @@ class OpsStore:
                 (self._day(), model, prompt, cached, completion))
 
     def add_message(self, session_id: str) -> None:
-        """Gelen mesajı sayar. Numara yerine özeti saklanır."""
-        guest = hashlib.sha256(session_id.encode()).hexdigest()[:16]
+        """Gelen mesajı sayar. Numara yerine özeti saklanır; özet de kişisel veri
+        sayılır, bu yüzden taleplerle aynı sürede silinir."""
         with self._lock:
+            self._delete_expired(self._clock())
             self._conn.execute(
                 "INSERT INTO activity VALUES (?, ?, 1) ON CONFLICT(day, guest) DO UPDATE SET messages=messages+1",
-                (self._day(), guest))
+                (self._day(), self._guest_key(session_id)))
 
     def calls_today(self) -> int:
         with self._lock:
