@@ -67,7 +67,8 @@ _EN_WORDS = frozenset("""hello hi hey is are there the a an available availabili
     ich wir und ist sind haben haus nacht personen bitte danke preis verfugbar hallo guten tag""".split())
 
 
-def _fold(text: str) -> str:
+def fold(text: str) -> str:
+    """Karşılaştırma için küçük harf ve sade Latin; 'İ' ve 'ı' doğru küçülür."""
     return text.lower().replace("i̇", "i").translate(str.maketrans("ıçğöşüâî", "icgosuai"))
 
 
@@ -78,7 +79,7 @@ def detect_language(text: str, previous: Optional[str] = None) -> str:
         return "ru"
     if re.search(r"[ğışİ]", text):
         return "tr"
-    words = re.findall(r"[a-z]+", _fold(text))
+    words = re.findall(r"[a-z]+", fold(text))
     turkish = sum(w in _TR_WORDS for w in words)
     other = sum(w in _EN_WORDS for w in words)
     if turkish == other:

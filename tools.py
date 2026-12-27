@@ -13,7 +13,7 @@ import availability_backend
 from ops_store import BOOKING, HANDOFF
 from reply_guard import amounts_in_result
 from session_manager import ChatSession
-from texts import _fold
+from texts import fold
 
 logger = logging.getLogger("tools")
 
@@ -195,6 +195,6 @@ class ToolBox:
 
     def _guest_wrote(self, value: str) -> bool:
         """Değer gerçekten misafirin mesajlarında geçiyor mu? Model ad uydurmasın."""
-        words = [w for w in re.findall(r"[^\W\d_]{2,}", _fold(value))]
-        text = _fold(self._guest_text())
+        words = [w for w in re.findall(r"[^\W\d_]{2,}", fold(value))]
+        text = fold(self._guest_text())
         return bool(words) and any(re.search(rf"\b{re.escape(w)}", text) for w in words)
