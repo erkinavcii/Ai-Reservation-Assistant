@@ -38,6 +38,31 @@ class ApiTests(unittest.TestCase):
         r = self.client.post("/session/clear", json={"session_id": "x"}, headers={"X-API-Key": "test-token"})
         self.assertEqual(r.status_code, 200)
 
+    def test_internal_state_is_not_returned(self):
+        r = self.client.post("/chat", json=BODY, headers={"X-API-Key": "test-token"})
+        self.assertEqual(set(r.json()["extracted_state"]), set(main.PUBLIC_STATE_KEYS))
+
+    def test_requests_and_stats(self):
+        headers = {"X-API-Key": "test-token"}
+        for path in ("/requests", "/stats"):
+            self.assertEqual(self.client.get(path).status_code, 401)
+        saved = main.agent.store.save_request("api-test", "booking", guest_name="Ayşe")
+        self.assertIn(saved["id"], [r["id"] for r in self.client.get("/requests?status=new", headers=headers).json()])
+        url = f"/requests/{saved['id']}/status"
+        self.assertEqual(self.client.post(url, json={"status": "done"}).status_code, 401)
+        self.assertEqual(self.client.post(url, json={"status": "onaylandı"}, headers=headers).status_code, 422)
+        self.assertEqual(self.client.post(url, json={"status": "done"}, headers=headers).status_code, 200)
+        self.assertEqual(self.client.post("/requests/99999/status", json={"status": "done"}, headers=headers).status_code, 404)
+        self.assertEqual(self.client.get("/stats?days=7", headers=headers).json()["days"], 7)
+
+    def test_clear_deletes_requests_only_when_asked(self):
+        headers = {"X-API-Key": "test-token"}
+        main.agent.store.save_request("silinecek", "booking", guest_name="Ali")
+        r = self.client.post("/session/clear", json={"session_id": "silinecek"}, headers=headers)
+        self.assertEqual(r.json()["deleted_requests"], 0)
+        r = self.client.post("/session/clear", json={"session_id": "silinecek", "delete_requests": True}, headers=headers)
+        self.assertEqual(r.json()["deleted_requests"], 1)
+
     def test_no_token_configured_rejects(self):
         with mock.patch.object(config, "API_AUTH_TOKEN", ""):
             self.assertEqual(self.client.post("/chat", json=BODY).status_code, 503)

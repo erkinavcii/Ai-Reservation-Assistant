@@ -3,8 +3,7 @@ from unittest import mock
 
 import config
 from session_manager import ChatSession
-from tests.helpers import reply, tool_call
-from tests.test_agent import make_agent
+from tests.helpers import make_agent, reply, tool_call
 
 DEEPSEEK = "https://api.deepseek.com"
 

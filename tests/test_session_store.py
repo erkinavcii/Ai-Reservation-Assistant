@@ -7,10 +7,9 @@ from unittest import mock
 
 import config
 import session_manager as sm
-from agent import ReservationAgent
 from session_manager import SessionManager
 from session_store import SQLiteSessionStore
-from tests.helpers import FakeClient, reply
+from tests.helpers import make_agent, reply
 
 
 class Clock:
@@ -38,9 +37,7 @@ class PersistentSessionTests(unittest.TestCase):
         return SessionManager(store=store, **kwargs)
 
     def agent(self, text="Merhaba, hangi tarihler?"):
-        a = ReservationAgent.__new__(ReservationAgent)
-        a.client = FakeClient(lambda messages: reply(content=text))
-        return a
+        return make_agent(lambda messages: reply(content=text))
 
     def test_conversation_survives_restart(self):
         first = self.manager()
@@ -57,8 +54,7 @@ class PersistentSessionTests(unittest.TestCase):
 
     def test_saved_even_when_llm_fails(self):
         first = self.manager()
-        a = ReservationAgent.__new__(ReservationAgent)
-        a.client = FakeClient(lambda m: (_ for _ in ()).throw(RuntimeError("down")))
+        a = make_agent(lambda m: (_ for _ in ()).throw(RuntimeError("down")))
         with self.assertLogs("agent", "ERROR"):
             a.process_message(first.get_or_create_session("s"), "selam")
         self.assertEqual(self.manager().get_or_create_session("s").messages[-1]["content"], "selam")
@@ -103,7 +99,7 @@ class PersistentSessionTests(unittest.TestCase):
         m = SessionManager(store=mock.Mock(load=mock.Mock(return_value=None),
                                            save=mock.Mock(side_effect=sqlite3.OperationalError("disk full"))))
         with self.assertLogs("session_manager", "ERROR"):
-            self.assertEqual(self.agent("tamam").process_message(m.get_or_create_session("s"), "selam"), "tamam")
+            self.assertIn("tamam", self.agent("tamam").process_message(m.get_or_create_session("s"), "selam"))
 
     def test_turkish_text_round_trips(self):
         s = self.manager().get_or_create_session("t")

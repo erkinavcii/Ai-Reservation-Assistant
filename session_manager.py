@@ -7,6 +7,13 @@ logger = logging.getLogger("session_manager")
 
 # Sistem mesajı hariç tutulacak en fazla mesaj sayısı
 MAX_HISTORY_MESSAGES = 30
+# Sınır aşılınca geçmiş bu sayıya iner. Her mesajda bir mesaj düşürmek,
+# sağlayıcının önek önbelleğini her seferinde boşa çıkarırdı.
+TRIM_TO_MESSAGES = 16
+
+
+def _empty_state() -> Dict[str, Any]:
+    return {"start_date": None, "end_date": None, "guest_count": None}
 
 
 class ChatSession:
@@ -15,11 +22,7 @@ class ChatSession:
         # OpenAI formatındaki mesaj geçmişi. Her öğe düz bir dict olmalıdır.
         self.messages: List[Dict[str, Any]] = []
         # Model tarafından çıkarılan rezervasyon parametreleri
-        self.state: Dict[str, Any] = {
-            "start_date": None,
-            "end_date": None,
-            "guest_count": None
-        }
+        self.state: Dict[str, Any] = _empty_state()
         self.last_activity = time.time()
         # Aynı müşteriden aynı anda gelen iki mesajın geçmişi bozmasını engeller
         self.lock = threading.Lock()
@@ -34,6 +37,32 @@ class ChatSession:
             self._store.save(self.session_id, self.messages, self.state, self.last_activity)
         except Exception:
             logger.exception("Oturum kaydedilemedi")
+
+    def contact(self) -> str:
+        """WhatsApp oturumunda misafirin numarası; diğer kanallarda boş."""
+        phone = self.state.get("phone")
+        return f"+{phone}" if phone else ""
+
+    def set_system_prompt(self, content: str):
+        message = {"role": "system", "content": content}
+        if self.messages and self.messages[0].get("role") == "system":
+            self.messages[0] = message
+        else:
+            self.messages.insert(0, message)
+
+    def known_details(self) -> str:
+        """Geçmiş kısaltıldıysa artık mesajlarda görünmeyen bilgiler."""
+        if not self.state.get("trimmed"):
+            return ""
+        labels = (("start_date", "giriş"), ("end_date", "çıkış"), ("guest_count", "kişi"))
+        return ", ".join(f"{label} {self.state[key]}" for key, label in labels if self.state.get(key))
+
+    def keep_last_user_message(self):
+        """Geçmişi sistem promptu ve son misafir mesajına indirir."""
+        system = [m for m in self.messages if m.get("role") == "system"][:1]
+        users = [m for m in self.messages if m.get("role") == "user"]
+        self.messages = system + users[-1:]
+        self.state["trimmed"] = True
 
     def add_message(self, role: str, content: str):
         self.append({"role": role, "content": content})
@@ -54,21 +83,18 @@ class ChatSession:
         if len(other_msgs) <= MAX_HISTORY_MESSAGES:
             return
 
-        cut = len(other_msgs) - MAX_HISTORY_MESSAGES
+        cut = len(other_msgs) - TRIM_TO_MESSAGES
         while cut < len(other_msgs) and other_msgs[cut].get("role") != "user":
             cut += 1
         if cut >= len(other_msgs):
             # Uygun kesme noktası yok (ör. uzun bir araç zinciri); dokunma.
             return
         self.messages = system_msgs[:1] + other_msgs[cut:]
+        self.state["trimmed"] = True
 
     def clear(self):
         self.messages = []
-        self.state = {
-            "start_date": None,
-            "end_date": None,
-            "guest_count": None
-        }
+        self.state = _empty_state()
         self.last_activity = time.time()
         self.save()
 

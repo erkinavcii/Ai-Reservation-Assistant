@@ -60,3 +60,19 @@ def find_free_dates(earliest: str, latest: str, nights: int, guest_count: int) -
     return get_backend().find_free_dates(
         earliest=earliest, latest=latest, nights=nights, guest_count=guest_count,
     )
+
+
+def known_property_info() -> Optional[Dict[str, Any]]:
+    """Siteden en son okunan villa bilgisi; ağ isteği yapmaz."""
+    return getattr(_backend, "last_info", None)
+
+
+def warm_up() -> None:
+    """Takvimi arka planda önbelleğe alır. İlk misafir, uyuyan sunucunun
+    açılmasını beklemesin; hata olursa asıl istek zaten bildirir."""
+    def load():
+        try:
+            get_backend()._load()
+        except Exception:
+            pass
+    threading.Thread(target=load, daemon=True).start()

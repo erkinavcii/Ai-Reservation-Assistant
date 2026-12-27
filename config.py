@@ -116,3 +116,20 @@ SESSION_STORE = os.getenv("SESSION_STORE", "sqlite").strip().lower()
 SESSION_DB_PATH = os.getenv("SESSION_DB_PATH", "data/sessions.db")
 # Bu kadar gündür hareketsiz konuşmalar silinir (0 = süresiz saklama)
 SESSION_RETENTION_DAYS = float(os.getenv("SESSION_RETENTION_DAYS", "30"))
+
+# --- Talepler ve yetkiliye haber -------------------------------------------
+OPS_DB_PATH = os.getenv("OPS_DB_PATH", "data/ops.db")
+REQUEST_RETENTION_DAYS = float(os.getenv("REQUEST_RETENTION_DAYS", "180"))
+OWNER_NOTIFY = os.getenv("OWNER_NOTIFY", "log").strip().lower()
+OWNER_TELEGRAM_BOT_TOKEN = os.getenv("OWNER_TELEGRAM_BOT_TOKEN", "").strip()
+OWNER_TELEGRAM_CHAT_ID = os.getenv("OWNER_TELEGRAM_CHAT_ID", "").strip()
+OWNER_WEBHOOK_URL = os.getenv("OWNER_WEBHOOK_URL", "").strip()
+
+# --- Kötüye kullanım ve maliyet sınırları -----------------------------------
+# Bir misafirin saatte / günde yazabileceği mesaj sayısı (0 = sınırsız)
+MAX_MESSAGES_PER_HOUR = int(os.getenv("MAX_MESSAGES_PER_HOUR", "40"))
+MAX_MESSAGES_PER_DAY = int(os.getenv("MAX_MESSAGES_PER_DAY", "120"))
+# Bütün misafirler için günlük model çağrısı sınırı (0 = sınırsız)
+LLM_DAILY_CALL_LIMIT = int(os.getenv("LLM_DAILY_CALL_LIMIT", "3000"))
+# Söylenen fiyat bu kadar saat geçerli sayılır; sonra takvim yeniden sorulur.
+QUOTE_VALID_HOURS = float(os.getenv("QUOTE_VALID_HOURS", "12"))

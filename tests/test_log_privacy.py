@@ -3,8 +3,7 @@ from unittest import mock
 
 from log_utils import mask_id
 from session_manager import ChatSession
-from tests.helpers import reply
-from tests.test_agent import make_agent, tool_then_text
+from tests.helpers import make_agent, reply, tool_then_text, use_calendar
 
 
 class LogPrivacyTests(unittest.TestCase):
@@ -16,7 +15,8 @@ class LogPrivacyTests(unittest.TestCase):
         self.assertEqual(mask_id("ayse"), mask_id("ayse"))
 
     def test_number_and_message_never_reach_the_log(self):
-        a = make_agent(tool_then_text({"start_date": "2099-09-01", "end_date": "2099-09-04", "guest_count": 2}))
+        use_calendar(self)
+        a = make_agent(tool_then_text({"start_date": "2027-04-01", "end_date": "2027-04-05", "guest_count": 2}))
         with self.assertLogs(level="DEBUG") as logs:
             a.process_message(ChatSession("wa:905551112233"), "Ben Ayşe, astımım var")
         text = "\n".join(logs.output)

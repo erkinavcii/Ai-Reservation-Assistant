@@ -23,12 +23,12 @@ from availability_rules import BUSY, CalendarBackend, CalendarUnavailable, Night
 logger = logging.getLogger("otel_backend")
 
 UNREACHABLE = {
-    "error": "Müsaitlik takvimine şu anda ulaşılamıyor. Kullanıcıya kısa süre "
-             "sonra tesis yetkilisinin dönüş yapacağını söyle; tarih veya fiyat uydurma."
+    "error": "Müsaitlik takvimine şu anda ulaşılamıyor. notify_staff ile yetkiliye ilet ve "
+             "kullanıcıya dönüş yapılacağını söyle; tarih veya fiyat uydurma."
 }
 VILLA_CLOSED = {
-    "error": "Villa şu anda rezervasyona kapalı görünüyor. Kullanıcıya tesis "
-             "yetkilisinin dönüş yapacağını söyle; tarih veya fiyat uydurma."
+    "error": "Villa şu anda rezervasyona kapalı görünüyor. notify_staff ile yetkiliye ilet ve "
+             "kullanıcıya dönüş yapılacağını söyle; tarih veya fiyat uydurma."
 }
 
 # Kapasite, en az gece ve özellikler nadiren değişir; takvimden uzun saklanır.
@@ -51,6 +51,8 @@ class OtelProjesiBackend(CalendarBackend):
         self._clock = clock
         self._cache: Dict[str, tuple] = {}
         self._lock = threading.Lock()
+        # Son okunan villa bilgisi; prompt hazırlanırken ağ beklenmesin diye saklanır.
+        self.last_info: Optional[Dict[str, Any]] = None
 
     # --- HTTP ---------------------------------------------------------------
 
@@ -83,7 +85,7 @@ class OtelProjesiBackend(CalendarBackend):
 
     def _load(self) -> Tuple[StayRules, NightLookup]:
         try:
-            info = self.property_info()
+            info = self.last_info = self.property_info()
             calendar = self.calendar()
             rules = StayRules(max_guests=int(info.get("max_guests") or 0),
                               min_stay=max(int(info.get("min_stay") or 1), 1))

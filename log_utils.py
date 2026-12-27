@@ -12,6 +12,8 @@ LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 
 def setup_logging() -> None:
     logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO").upper(), format=LOG_FORMAT)
+    # httpx her isteğin tam adresini yazar; Telegram adresinde bot anahtarı bulunur.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
 def message_content_enabled() -> bool:

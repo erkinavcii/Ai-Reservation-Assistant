@@ -2,16 +2,19 @@ import hmac
 import logging
 import os
 import sys
+from contextlib import asynccontextmanager
+from typing import Any, Dict, List, Literal, Optional
+
 import uvicorn
-from fastapi import Depends, FastAPI, HTTPException, Body, Header
+from fastapi import Body, Depends, FastAPI, Header, HTTPException, Query
 from pydantic import BaseModel, Field
-from typing import Optional, Dict, Any
 
 # Proje ici moduller
 from session_manager import create_session_manager
 from agent import ReservationAgent
 import availability_backend
 import config
+import notifier
 from log_utils import setup_logging
 from colorama import Fore, Style, init
 
@@ -29,10 +32,18 @@ def require_api_key(x_api_key: Optional[str] = Header(default=None)):
     if not x_api_key or not hmac.compare_digest(x_api_key.encode(), config.API_AUTH_TOKEN.encode()):
         raise HTTPException(status_code=401, detail="Geçersiz veya eksik API anahtarı.")
 
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    availability_backend.warm_up()
+    yield
+
+
 app = FastAPI(
     title="AI Reservation Assistant API",
-    description="WhatsApp/Web/Sahibinden kanallarindan gelen mesajlari isleyen AI Rezervasyon Ajanı API.",
-    version="1.0.0"
+    description="Web ve diğer kanallardan gelen misafir mesajlarını cevaplayan rezervasyon asistanı.",
+    version="1.1.0",
+    lifespan=lifespan,
 )
 
 # Global yoneticilerimiz
@@ -47,8 +58,11 @@ class WebhookRequest(BaseModel):
 
 class WebhookResponse(BaseModel):
     session_id: str
-    response: str
+    response: str                       # boşsa misafire bir şey göstermeyin (mesaj sınırı)
     extracted_state: Dict[str, Any]
+
+# Oturumdaki iç kayıtlar (fiyat geçmişi, sayaçlar) dışarı verilmez.
+PUBLIC_STATE_KEYS = ("start_date", "end_date", "guest_count", "language")
 
 @app.get("/health")
 def health():
@@ -70,7 +84,7 @@ def chat_endpoint(request: WebhookRequest):
         return WebhookResponse(
             session_id=session.session_id,
             response=response_text,
-            extracted_state=session.state
+            extracted_state={key: session.state.get(key) for key in PUBLIC_STATE_KEYS}
         )
     except Exception:
         # Ic hata ayrintisi istemciye donmez, sadece sunucu loguna yazilir
@@ -78,21 +92,49 @@ def chat_endpoint(request: WebhookRequest):
         raise HTTPException(status_code=500, detail="Beklenmeyen bir hata olustu.")
 
 @app.post("/session/clear", dependencies=[Depends(require_api_key)])
-def clear_session(session_id: str = Body(..., embed=True, min_length=1, max_length=128)):
+def clear_session(session_id: str = Body(..., embed=True, min_length=1, max_length=128),
+                  delete_requests: bool = Body(False, embed=True)):
     """
-    Belirli bir session'in hafizasini ve durumunu sifirlar.
+    Konuşmayı siler. Misafir verilerinin silinmesini isterse delete_requests=true
+    ile bu konuşmadan açılan talepler de silinir.
     """
     session = session_manager.get_or_create_session(session_id)
     with session.lock:
         session.clear()
+    deleted = agent.store.delete_session_requests(session_id) if delete_requests else 0
+    return {"status": "success", "deleted_requests": deleted}
+
+
+@app.get("/requests", dependencies=[Depends(require_api_key)])
+def list_requests(status: Optional[Literal["new", "in_progress", "done"]] = None,
+                  limit: int = Query(100, ge=1, le=500)) -> List[Dict[str, Any]]:
+    """Yetkilinin ilgileneceği rezervasyon talepleri ve iletilen konular, yeniden eskiye."""
+    return agent.store.list_requests(status, limit)
+
+
+@app.post("/requests/{request_id}/status", dependencies=[Depends(require_api_key)])
+def update_request(request_id: int, status: Literal["new", "in_progress", "done"] = Body(..., embed=True)):
+    if not agent.store.set_status(request_id, status):
+        raise HTTPException(status_code=404, detail="Talep bulunamadı.")
     return {"status": "success"}
+
+
+@app.get("/stats", dependencies=[Depends(require_api_key)])
+def stats(days: int = Query(30, ge=1, le=365)) -> Dict[str, Any]:
+    """Model kullanımı (token) ve talep sayıları."""
+    return agent.store.stats(days)
+
+
+def startup_problems() -> List[str]:
+    return config.llm_problems() + availability_backend.config_problems() + notifier.config_problems()
+
 
 def run_interactive_cli():
     """
     Gelistiricilerin sistemi terminal uzerinden kolayca test edebilmesi icin etkilesimli CLI.
     """
     print(f"\n{Fore.GREEN}=== AI REZERVASYON ASISTANI CLI TEST EKRANI ==={Style.RESET_ALL}")
-    print(f"{Fore.YELLOW}DeepSeek tabanli rezervasyon asistanini canli test edebilirsiniz.{Style.RESET_ALL}")
+    print(f"{Fore.YELLOW}Rezervasyon asistanini terminalden deneyebilirsiniz.{Style.RESET_ALL}")
     print("Oturumu sifirlamak icin: 'clear'")
     print("Cikmak icin: 'exit' yazin.\n")
     
@@ -119,8 +161,8 @@ def run_interactive_cli():
             
             print(f"\n{Fore.CYAN}Asistan: {Style.RESET_ALL}{response}")
             
-            # Guncel durum
-            print(f"{Fore.BLUE}Mevcut Hafiza Durumu: {session.state}{Style.RESET_ALL}\n")
+            known = {key: session.state.get(key) for key in PUBLIC_STATE_KEYS}
+            print(f"{Fore.BLUE}Bilinenler: {known}{Style.RESET_ALL}\n")
             
         except KeyboardInterrupt:
             print("\nCikis yapiliyor...")
@@ -136,7 +178,7 @@ if __name__ == "__main__":
             print(f"{Fore.RED}API_AUTH_TOKEN tanimli degil. .env dosyasina ekleyin "
                   f"(yerel deneme icin ALLOW_NO_AUTH=true).{Style.RESET_ALL}")
             sys.exit(1)
-        problems = config.llm_problems() + availability_backend.config_problems()
+        problems = startup_problems()
         if problems:
             for problem in problems:
                 print(f"{Fore.RED}{problem}{Style.RESET_ALL}")
