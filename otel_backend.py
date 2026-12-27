@@ -51,28 +51,35 @@ class OtelProjesiBackend(CalendarBackend):
         self._clock = clock
         self._cache: Dict[str, tuple] = {}
         self._lock = threading.Lock()
+        # Aynı anda gelen istekler tek ağ çağrısını paylaşsın
+        self._fetch_lock = threading.Lock()
         # Son okunan villa bilgisi; prompt hazırlanırken ağ beklenmesin diye saklanır.
         self.last_info: Optional[Dict[str, Any]] = None
 
     # --- HTTP ---------------------------------------------------------------
 
-    def _get_json(self, path: str, cache_seconds: float) -> Any:
-        key = path
-        now = self._clock()
+    def _cached(self, path: str, cache_seconds: float) -> Optional[Dict[str, Any]]:
         with self._lock:
-            hit = self._cache.get(key)
-            if hit and now - hit[0] < cache_seconds:
-                return hit[1]
+            hit = self._cache.get(path)
+        return hit[1] if hit and self._clock() - hit[0] < cache_seconds else None
 
-        response = self._client.get(f"{self.base_url}{path}", timeout=self.timeout)
-        response.raise_for_status()
-        data = response.json()
-        if not isinstance(data, dict):
-            raise ValueError(f"{path} beklenmeyen yanıt döndü")
-
-        with self._lock:
-            self._cache[key] = (now, data)
-        return data
+    def _get_json(self, path: str, cache_seconds: float) -> Dict[str, Any]:
+        data = self._cached(path, cache_seconds)
+        if data is not None:
+            return data
+        with self._fetch_lock:
+            data = self._cached(path, cache_seconds)     # beklerken başka istek getirmiş olabilir
+            if data is not None:
+                return data
+            started = self._clock()
+            response = self._client.get(f"{self.base_url}{path}", timeout=self.timeout)
+            response.raise_for_status()
+            data = response.json()
+            if not isinstance(data, dict):
+                raise ValueError(f"{path} beklenmeyen yanıt döndü")
+            with self._lock:
+                self._cache[path] = (started, data)
+            return data
 
     def property_info(self) -> Dict[str, Any]:
         return self._get_json(f"/api/properties/{self.slug}/",

@@ -68,8 +68,12 @@ def known_property_info() -> Optional[Dict[str, Any]]:
 
 
 def warm_up() -> None:
-    """Takvimi arka planda önbelleğe alır. İlk misafir, uyuyan sunucunun
-    açılmasını beklemesin; hata olursa asıl istek zaten bildirir."""
+    """Takvimi arka planda önbelleğe alır. Misafirin mesajı gelir gelmez
+    başlatılır; model tarihi çözerken takvim hazırlanır, cevap hızlanır.
+    Hata olursa asıl istek zaten bildirir."""
+    if config.AVAILABILITY_BACKEND != "otel":
+        return
+
     def load():
         try:
             get_backend()._load()

@@ -72,6 +72,7 @@ class ReservationAgent:
 
         if self._over_limit(session, now):
             return self._limit_reply(session, toolbox, now)
+        availability_backend.warm_up()
 
         profile = self.profile
         session.set_system_prompt(build_system_prompt(

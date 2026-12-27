@@ -70,7 +70,7 @@ class WhatsAppSettings:
     app_secret: str = ""
     access_token: str = ""
     phone_number_id: str = ""
-    graph_version: str = "v23.0"
+    graph_version: str = "v26.0"
     allowed_numbers: FrozenSet[str] = field(default_factory=frozenset)
     dry_run: bool = False
     batch_seconds: float = 4.0
@@ -85,7 +85,7 @@ class WhatsAppSettings:
             app_secret=os.getenv("WHATSAPP_APP_SECRET", "").strip(),
             access_token=os.getenv("WHATSAPP_ACCESS_TOKEN", "").strip(),
             phone_number_id=os.getenv("WHATSAPP_PHONE_NUMBER_ID", "").strip(),
-            graph_version=os.getenv("WHATSAPP_GRAPH_VERSION", "v23.0").strip(),
+            graph_version=os.getenv("WHATSAPP_GRAPH_VERSION", "v26.0").strip(),
             allowed_numbers=frozenset(_digits(n) for n in allowed.split(",") if _digits(n)),
             dry_run=_env_bool("WHATSAPP_DRY_RUN"),
             batch_seconds=float(os.getenv("WHATSAPP_BATCH_SECONDS", "4")),

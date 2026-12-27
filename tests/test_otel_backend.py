@@ -1,3 +1,5 @@
+import threading
+import time
 import unittest
 from datetime import date, timedelta
 
@@ -167,6 +169,33 @@ class OtelBackendTests(unittest.TestCase):
         now[0] = 601
         b.check_reservation_status("2027-06-05", "2027-06-08", 2, today=TODAY)
         self.assertEqual(len(server.calls), 5)
+
+
+    def test_simultaneous_requests_share_one_fetch(self):
+        server = FakeServer()
+        original = server.handler
+
+        def slow(request):
+            time.sleep(0.05)
+            return original(request)
+        server.handler = slow
+        b = backend_for(server)
+        threads = [threading.Thread(target=b._load) for _ in range(5)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(len(server.calls), 2)
+
+    def test_warm_up_runs_only_with_the_real_calendar(self):
+        loaded = threading.Event()
+        fake = mock.Mock(_load=mock.Mock(side_effect=lambda: loaded.set()))
+        with mock.patch.object(availability_backend, "_backend", fake):
+            availability_backend.warm_up()
+            self.assertFalse(loaded.wait(0.05))
+            with mock.patch.object(config, "AVAILABILITY_BACKEND", "otel"):
+                availability_backend.warm_up()
+                self.assertTrue(loaded.wait(2))
 
 
 class _noop:

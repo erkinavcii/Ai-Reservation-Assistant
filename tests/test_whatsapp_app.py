@@ -243,7 +243,7 @@ class SenderTests(unittest.TestCase):
 
         sender = self.sender(handler)
         sender.send_text(GUEST, "x" * 5000)
-        self.assertEqual(seen[0].url.path, "/v23.0/123/messages")
+        self.assertEqual(seen[0].url.path, "/v26.0/123/messages")
         self.assertEqual(seen[0].headers["Authorization"], "Bearer token")
         bodies = [json.loads(r.content) for r in seen]
         self.assertEqual([len(b["text"]["body"]) for b in bodies], [4096, 904])

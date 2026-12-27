@@ -120,6 +120,16 @@ def promises_follow_up(reply: str) -> bool:
     return bool(_FORWARDED.search(reply))
 
 
+def _percents(text: str) -> Set[str]:
+    return {number for m in _DISCOUNT_PERCENT.finditer(text) for number in re.findall(r"\d+", m.group(0))}
+
+
+def _discount_is_in_facts(reply: str, facts_text: str) -> bool:
+    """Tesis bilgilerinde yazan indirim oranı, hangi dilde olursa olsun söylenebilir."""
+    said = _percents(reply)
+    return bool(said) and said <= _percents(facts_text)
+
+
 def find_problems(reply: str, allowed_amounts: Iterable[float], facts_text: str = "") -> List[str]:
     """Cevaptaki sorunları modele düzeltme olarak verilebilecek cümlelerle döner.
 
@@ -130,8 +140,8 @@ def find_problems(reply: str, allowed_amounts: Iterable[float], facts_text: str 
     if _unknown_amounts(reply, allowed) or _WORD_AMOUNT.search(reply):
         problems.append("Araç sonucunda olmayan bir tutar yazdın. Yalnızca araçtan gelen TL tutarlarını, "
                         "rakamla ve değiştirmeden kullan; döviz çevirme. Tutar yoksa fiyat yazma.")
-    discount = _DISCOUNT_PERCENT.search(reply)
-    if _DISCOUNT_PROMISE.search(reply) or (discount and discount.group(0) not in facts_text):
+    if not _discount_is_in_facts(reply, facts_text) and (
+            _DISCOUNT_PROMISE.search(reply) or _DISCOUNT_PERCENT.search(reply)):
         problems.append("İndirim sözü verdin. İndirime yalnızca tesis yetkilisi karar verir.")
     if _claims_done(reply):
         problems.append("Rezervasyon, iptal veya ödeme tamamlanmış gibi yazdın. Bunları sen yapamazsın; "

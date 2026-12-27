@@ -74,6 +74,8 @@ class ProblemTests(unittest.TestCase):
     def test_discount_written_in_facts_is_allowed(self):
         facts = "Uzun konaklama: 14 gece ve üzerinde %10 indirim"
         self.assertEqual(self.problems("14 gece ve üzerinde %10 indirim var.", (), facts), [])
+        self.assertEqual(self.problems("We can offer a 10% discount for 14 nights or more.", (), facts), [])
+        self.assertTrue(self.problems("We can offer a 20% discount.", (), facts))
 
     def test_false_confirmations(self):
         for text in ("Rezervasyonunuz onaylandı!", "Rezervasyonunuz başarıyla oluşturuldu.",
