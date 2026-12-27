@@ -9,10 +9,12 @@ services:
     environment:
       PORT: "8000"
       SESSION_DB_PATH: /app/data/sessions.db
+      OPS_DB_PATH: /app/data/ops.db
     ports:
       - "8000:8000"
     volumes:
       - asistan-data:/app/data
+      - ./tesis:/app/tesis:ro
     restart: unless-stopped
 
   whatsapp:
@@ -26,10 +28,13 @@ services:
       WHATSAPP_PORT: "8001"
       # Ayrı dosya: iki süreç aynı konuşmayı aynı anda yazmasın.
       SESSION_DB_PATH: /app/data/whatsapp-sessions.db
+      # Talepler ortak: GET /requests WhatsApp'tan gelenleri de gösterir.
+      OPS_DB_PATH: /app/data/ops.db
     ports:
       - "8001:8001"
     volumes:
       - asistan-data:/app/data
+      - ./tesis:/app/tesis:ro
     restart: unless-stopped
 
 # İsimli volume: imajdaki /app/data sahipliğini (root olmayan kullanıcı) korur.

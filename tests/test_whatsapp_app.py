@@ -1,18 +1,20 @@
 import hashlib
 import hmac
 import json
+import threading
+import time
 import unittest
 
 import httpx
 from fastapi.testclient import TestClient
 
 from session_manager import SessionManager
-from whatsapp_app import WhatsAppSender, WhatsAppSettings, create_app, mask_number
+from whatsapp_app import MessageBatcher, Recipient, WhatsAppSender, WhatsAppSettings, create_app, split_text, to_whatsapp
 
 SECRET = "app-secret"
 SETTINGS = WhatsAppSettings(
     enabled=True, verify_token="verify-me", app_secret=SECRET,
-    access_token="token", phone_number_id="123",
+    access_token="token", phone_number_id="123", batch_seconds=0,
 )
 
 
@@ -29,13 +31,24 @@ class FakeAgent:
 class FakeSender:
     def __init__(self):
         self.sent = []
+        self.read = []
 
     def send_text(self, to, text):
-        self.sent.append((to, text))
+        self.sent.append((to.phone or to.user_id, text))
+
+    def mark_read(self, message_id):
+        self.read.append(message_id)
 
 
 def text_message(msg_id="wamid.1", sender="905551112233", body="15-18 Temmuz 4 kişi müsait mi?"):
     return {"from": sender, "id": msg_id, "type": "text", "text": {"body": body}}
+
+
+def owner_message(to="905551112233", **extra):
+    """Yetkilinin telefondaki WhatsApp Business uygulamasından yazdığı mesaj."""
+    echo = {"from": "902520000000", "to": to, "id": "wamid.echo", "type": "text", "text": {"body": "Merhaba, tesisten yazıyorum"}, **extra}
+    return {"object": "whatsapp_business_account", "entry": [{"id": "x", "changes": [
+        {"field": "smb_message_echoes", "value": {"messaging_product": "whatsapp", "message_echoes": [echo]}}]}]}
 
 
 def payload(*messages, statuses=None):
@@ -106,6 +119,55 @@ class WhatsAppWebhookTests(unittest.TestCase):
         self.assertEqual(len(self.sender.sent), 1)
         self.assertIn("yazılı", self.sender.sent[0][1])
 
+    def test_reactions_get_no_answer(self):
+        self.post(payload({"from": "905551112233", "id": "wamid.3", "type": "reaction", "reaction": {"emoji": "👍"}}))
+        self.assertEqual((self.agent.calls, self.sender.sent), ([], []))
+
+    def test_guest_with_a_username_and_no_number_is_answered(self):
+        self.post(payload({"from_user_id": "TR.13491208655302741918", "id": "wamid.4", "type": "text", "text": {"body": "merhaba"}}))
+        self.assertEqual(self.agent.calls, [("wa:TR.13491208655302741918", "merhaba")])
+        self.assertEqual(self.sender.sent, [("TR.13491208655302741918", "cevap")])
+
+    def test_conversation_continues_when_the_number_appears_later(self):
+        first = {"from_user_id": "TR.1", "id": "wamid.5", "type": "text", "text": {"body": "merhaba"}}
+        self.post(payload(first))
+        self.post(payload({**first, "id": "wamid.6", "from": "905551112233"}))
+        self.assertEqual({s for s, _ in self.agent.calls}, {"wa:TR.1"})
+        self.assertEqual(self.sessions.get_or_create_session("wa:TR.1").contact(), "+905551112233")
+
+    def test_empty_answer_is_not_sent(self):
+        self.agent.answer = ""
+        self.post(payload(text_message()))
+        self.assertEqual((len(self.agent.calls), self.sender.sent), (1, []))
+
+    def test_assistant_stays_silent_after_the_owner_writes(self):
+        self.post(payload(text_message("wamid.a")))
+        self.post(owner_message())
+        self.post(payload(text_message("wamid.b")))
+        self.assertEqual(len(self.agent.calls), 1)
+        self.post(payload(text_message("wamid.c", "905559998877")))      # diğer misafir etkilenmez
+        self.assertEqual(len(self.agent.calls), 2)
+        self.sessions.get_or_create_session("wa:905551112233").state["paused_until"] = time.time() - 1
+        self.post(payload(text_message("wamid.d")))
+        self.assertEqual(len(self.agent.calls), 3)
+
+    def test_owner_message_finds_a_username_session_by_number(self):
+        self.post(payload({**text_message("wamid.a"), "from_user_id": "TR.1"}))
+        self.post(owner_message())
+        self.post(payload({**text_message("wamid.b"), "from_user_id": "TR.1"}))
+        self.assertEqual(len(self.agent.calls), 1)
+
+    def test_owner_deleting_a_message_does_not_pause(self):
+        self.post(owner_message(type="revoke"))
+        self.post(payload(text_message()))
+        self.assertEqual(len(self.agent.calls), 1)
+
+    def test_malformed_payloads_are_ignored(self):
+        for data in ([], {}, {"entry": ["x"]}, {"entry": [{"changes": [None, {"value": "x"}]}]}):
+            with self.subTest(data=data):
+                self.assertEqual(self.post(data).status_code, 200)
+        self.assertEqual(self.agent.calls, [])
+
     def test_allowed_numbers_limit_replies(self):
         settings = WhatsAppSettings(**{**SETTINGS.__dict__, "allowed_numbers": frozenset({"905551112233"})})
         self.make(settings)
@@ -125,7 +187,53 @@ class WhatsAppWebhookTests(unittest.TestCase):
         self.assertEqual({s for s, _ in self.agent.calls}, {"wa:905550000001", "wa:905550000002"})
 
 
+class BatcherTests(unittest.TestCase):
+    def test_quick_messages_are_answered_once(self):
+        done, seen = threading.Event(), []
+        batcher = MessageBatcher(0.05, lambda key, items: (seen.append((key, items)), done.set()))
+        for text in ("merhaba", "15-18 temmuz", "4 kişi"):
+            batcher.add("a", text)
+        self.assertTrue(done.wait(2))
+        self.assertEqual(seen, [("a", ["merhaba", "15-18 temmuz", "4 kişi"])])
+
+    def test_endless_typing_is_cut_at_max_wait(self):
+        done, seen = threading.Event(), []
+        batcher = MessageBatcher(30, lambda key, items: (seen.append(items), done.set()), max_wait=0.05)
+        batcher.add("a", 1)
+        batcher.add("a", 2)
+        self.assertTrue(done.wait(2))
+        self.assertEqual(seen, [[1, 2]])
+
+    def test_pending_messages_are_answered_on_shutdown(self):
+        seen = []
+        batcher = MessageBatcher(30, lambda key, items: seen.append((key, items)))
+        batcher.add("a", 1)
+        batcher.add("b", 2)
+        batcher.flush_all()
+        self.assertEqual(seen, [("a", [1]), ("b", [2])])
+
+
+class FormatTests(unittest.TestCase):
+    def test_markdown_becomes_whatsapp_format(self):
+        self.assertEqual(to_whatsapp("## Fiyat\n**24.000 TL** toplam\n\n\n\n[Harita](https://example.com/a)"),
+                         "*Fiyat*\n*24.000 TL* toplam\n\nHarita: https://example.com/a")
+
+    def test_long_text_is_split_without_losing_words(self):
+        text = " ".join(f"kelime{i}" for i in range(2000))
+        parts = split_text(text, 500)
+        self.assertTrue(all(len(p) <= 500 for p in parts))
+        self.assertEqual(" ".join(parts), text)
+        self.assertEqual("".join(split_text("x" * 1200, 500)), "x" * 1200)
+        self.assertEqual(split_text("kısa"), ["kısa"])
+
+
+GUEST = Recipient(phone="905551112233")
+
+
 class SenderTests(unittest.TestCase):
+    def sender(self, handler, settings=SETTINGS):
+        return WhatsAppSender(settings, client=httpx.Client(transport=httpx.MockTransport(handler)))
+
     def test_sends_cloud_api_request(self):
         seen = []
 
@@ -133,14 +241,28 @@ class SenderTests(unittest.TestCase):
             seen.append(request)
             return httpx.Response(200, json={"messages": [{"id": "wamid.x"}]})
 
-        sender = WhatsAppSender(SETTINGS, client=httpx.Client(transport=httpx.MockTransport(handler)))
-        sender.send_text("905551112233", "x" * 5000)
-        req = seen[0]
-        self.assertEqual(req.url.path, "/v23.0/123/messages")
-        self.assertEqual(req.headers["Authorization"], "Bearer token")
-        body = json.loads(req.content)
-        self.assertEqual(body["to"], "905551112233")
-        self.assertEqual(len(body["text"]["body"]), 4096)
+        sender = self.sender(handler)
+        sender.send_text(GUEST, "x" * 5000)
+        self.assertEqual(seen[0].url.path, "/v23.0/123/messages")
+        self.assertEqual(seen[0].headers["Authorization"], "Bearer token")
+        bodies = [json.loads(r.content) for r in seen]
+        self.assertEqual([len(b["text"]["body"]) for b in bodies], [4096, 904])
+        self.assertEqual(bodies[0]["to"], "905551112233")
+
+        sender.send_text(Recipient(user_id="TR.1"), "selam")
+        body = json.loads(seen[-1].content)
+        self.assertEqual(body["recipient"], "TR.1")
+        self.assertNotIn("to", body)
+
+        sender.mark_read("wamid.1")
+        body = json.loads(seen[-1].content)
+        self.assertEqual((body["status"], body["message_id"]), ("read", "wamid.1"))
+
+    def test_mark_read_failure_is_harmless(self):
+        def boom(request):
+            raise httpx.ConnectError("down")
+        with self.assertLogs("whatsapp", "WARNING"):
+            self.sender(boom).mark_read("wamid.1")
 
     def test_dry_run_sends_nothing(self):
         def handler(request):
@@ -148,7 +270,7 @@ class SenderTests(unittest.TestCase):
         settings = WhatsAppSettings(**{**SETTINGS.__dict__, "dry_run": True})
         sender = WhatsAppSender(settings, client=httpx.Client(transport=httpx.MockTransport(handler)))
         with self.assertLogs("whatsapp", "INFO"):
-            sender.send_text("905551112233", "merhaba")
+            sender.send_text(GUEST, "merhaba")
 
     def test_settings_problems(self):
         self.assertTrue(WhatsAppSettings().problems())
@@ -157,9 +279,6 @@ class SenderTests(unittest.TestCase):
         self.assertEqual(len(missing.problems()), 2)
         dry = WhatsAppSettings(enabled=True, verify_token="v", app_secret="s", dry_run=True)
         self.assertEqual(dry.problems(), [])
-
-    def test_mask_number(self):
-        self.assertEqual(mask_number("+90 555 111 2233"), "***2233")
 
 
 if __name__ == "__main__":

@@ -9,7 +9,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PORT=8000 \
-    SESSION_DB_PATH=/app/data/sessions.db
+    SESSION_DB_PATH=/app/data/sessions.db \
+    OPS_DB_PATH=/app/data/ops.db
 
 WORKDIR /app
 
@@ -19,6 +20,7 @@ RUN pip install -r requirements.txt
 # Root olmayan kullanıcı; konuşma veritabanı /app/data volume'ünde durur.
 RUN useradd --create-home --uid 10001 app && mkdir -p /app/data && chown app:app /app/data
 COPY --chown=app:app *.py ./
+COPY --chown=app:app tesis/property.example.json ./tesis/
 USER app
 
 VOLUME ["/app/data"]
