@@ -12,6 +12,7 @@ from session_manager import create_session_manager
 from agent import ReservationAgent
 import availability_backend
 import config
+from log_utils import setup_logging
 from colorama import Fore, Style, init
 
 init(autoreset=True)
@@ -84,7 +85,7 @@ def clear_session(session_id: str = Body(..., embed=True, min_length=1, max_leng
     session = session_manager.get_or_create_session(session_id)
     with session.lock:
         session.clear()
-    return {"status": "success", "message": f"Session '{session_id}' basariyla sifirlandi."}
+    return {"status": "success"}
 
 def run_interactive_cli():
     """
@@ -130,6 +131,7 @@ def run_interactive_cli():
 if __name__ == "__main__":
     # Eger komut satirindan '--server' parametresi gelirse FastAPI server calissin
     if "--server" in sys.argv:
+        setup_logging()
         if not config.API_AUTH_TOKEN and not config.ALLOW_NO_AUTH:
             print(f"{Fore.RED}API_AUTH_TOKEN tanimli degil. .env dosyasina ekleyin "
                   f"(yerel deneme icin ALLOW_NO_AUTH=true).{Style.RESET_ALL}")

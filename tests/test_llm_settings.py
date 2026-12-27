@@ -54,9 +54,8 @@ class RequestOptionTests(unittest.TestCase):
         self.assertNotIn("extra_body", self.options(LLM_BASE_URL="https://llm.example.com/v1"))
 
 
-@mock.patch("builtins.print")
 class ReasoningTests(unittest.TestCase):
-    def test_reasoning_is_sent_back_after_a_tool_call(self, _):
+    def test_reasoning_is_sent_back_after_a_tool_call(self):
         def responder(messages):
             if messages[-1]["role"] == "user":
                 return reply(tool_calls=[tool_call("c1", "check_reservation_status", {})],
@@ -68,7 +67,7 @@ class ReasoningTests(unittest.TestCase):
         self.assertEqual(a.client.requests[1][2]["reasoning_content"], "önce takvime bakayım")
         self.assertEqual(s.messages[-1]["reasoning_content"], "bitti")
 
-    def test_no_empty_reasoning_field(self, _):
+    def test_no_empty_reasoning_field(self):
         a = make_agent(lambda m: reply(content="selam"))
         s = ChatSession("t")
         a.process_message(s, "selam")

@@ -44,8 +44,7 @@ class PersistentSessionTests(unittest.TestCase):
 
     def test_conversation_survives_restart(self):
         first = self.manager()
-        with mock.patch("builtins.print"):
-            self.agent().process_message(first.get_or_create_session("wa:905551112233"), "4 kişiyiz, Temmuz'da gelmek istiyoruz")
+        self.agent().process_message(first.get_or_create_session("wa:905551112233"), "4 kişiyiz, Temmuz'da gelmek istiyoruz")
         session = first.get_or_create_session("wa:905551112233")
         session.state["guest_count"] = 4
         session.save()
@@ -60,7 +59,7 @@ class PersistentSessionTests(unittest.TestCase):
         first = self.manager()
         a = ReservationAgent.__new__(ReservationAgent)
         a.client = FakeClient(lambda m: (_ for _ in ()).throw(RuntimeError("down")))
-        with mock.patch("builtins.print"):
+        with self.assertLogs("agent", "ERROR"):
             a.process_message(first.get_or_create_session("s"), "selam")
         self.assertEqual(self.manager().get_or_create_session("s").messages[-1]["content"], "selam")
 
@@ -103,7 +102,7 @@ class PersistentSessionTests(unittest.TestCase):
     def test_store_failure_does_not_break_chat(self):
         m = SessionManager(store=mock.Mock(load=mock.Mock(return_value=None),
                                            save=mock.Mock(side_effect=sqlite3.OperationalError("disk full"))))
-        with self.assertLogs("session_manager", "ERROR"), mock.patch("builtins.print"):
+        with self.assertLogs("session_manager", "ERROR"):
             self.assertEqual(self.agent("tamam").process_message(m.get_or_create_session("s"), "selam"), "tamam")
 
     def test_turkish_text_round_trips(self):

@@ -1,4 +1,5 @@
 import json
+import logging
 from datetime import datetime
 from typing import Dict, Any, List, Optional
 from zoneinfo import ZoneInfo
@@ -7,10 +8,9 @@ import config
 from config import get_openai_client, TIMEZONE
 from session_manager import ChatSession
 import availability_backend
-from colorama import Fore, Style, init
+from log_utils import mask_id, message_content_enabled
 
-# Initialize colorama for beautiful CLI logging
-init(autoreset=True)
+logger = logging.getLogger("agent")
 
 # Definition of the check_reservation_status tool for DeepSeek
 RESERVATION_TOOL = {
@@ -87,7 +87,9 @@ class ReservationAgent:
 
     def process_message(self, session: ChatSession, user_message: str) -> str:
         """Kullanici mesajini isler ve DeepSeek modelini kullanarak cevap doner."""
-        print(f"\n[AGENT LOG] Session ID: {Fore.CYAN}{session.session_id}{Style.RESET_ALL} | Girdi: {Fore.YELLOW}'{user_message}'{Style.RESET_ALL}")
+        logger.info("%s: mesaj geldi (%d karakter)", mask_id(session.session_id), len(user_message))
+        if message_content_enabled():
+            logger.info("%s: %r", mask_id(session.session_id), user_message)
 
         with session.lock:
             # Eger oturum yeni ise sistem mesajini en basa ekleyelim
@@ -109,11 +111,10 @@ class ReservationAgent:
     def _call_deepseek_with_tools(self, session: ChatSession, depth: int = 0) -> str:
         # Sonsuz dongu korumasi (en fazla 3 ardisik tool cagrisina izin verelim)
         if depth > 3:
-            print(f"{Fore.RED}[AGENT ERROR] Maksimum tool cagrisi derinligine ulasildi.{Style.RESET_ALL}")
+            logger.error("%s: araç çağrısı sınırına ulaşıldı", mask_id(session.session_id))
             return "Rezervasyon sistemimizde gecici bir aksaklik yasaniyor. Lutfen biraz sonra tekrar deneyin."
 
         try:
-            print(f"[AGENT LOG] Modele istek atiliyor ({config.LLM_MODEL})...")
             response = self.client.chat.completions.create(
                 messages=session.messages,
                 tools=[RESERVATION_TOOL],
@@ -121,11 +122,11 @@ class ReservationAgent:
                 **config.llm_request_options(),
             )
         except openai.AuthenticationError as e:
-            print(f"{Fore.RED}[AGENT ERROR] DeepSeek API anahtari gecersiz: {e}{Style.RESET_ALL}")
             # Musteriye anahtar/.env detayi gosterilmez; sorun sunucu loguna yazilir
+            logger.error("Model API anahtarı geçersiz: %s", e)
             return "Sistemimizde su anda bir baglanti sorunu var, size birazdan yardimci olacagim."
         except Exception as e:
-            print(f"{Fore.RED}[AGENT ERROR] DeepSeek API hatasi: {type(e).__name__}: {e}{Style.RESET_ALL}")
+            logger.error("Model API hatası: %s: %s", type(e).__name__, e)
             return "Sistemimizde su anda bir baglanti sorunu var, size birazdan yardimci olacagim."
 
         response_message = response.choices[0].message
@@ -152,7 +153,6 @@ class ReservationAgent:
             # Her tool_call'a mutlaka bir tool yaniti eklenmeli; aksi halde API sonraki istekte hata verir.
             for tool_call in tool_calls:
                 api_result = self._run_tool(session, tool_call.function.name, tool_call.function.arguments)
-                print(f"[AGENT LOG] API Yaniti: {Fore.BLUE}{api_result}{Style.RESET_ALL}")
                 session.append({
                     "role": "tool",
                     "tool_call_id": tool_call.id,
@@ -179,10 +179,10 @@ class ReservationAgent:
             if not isinstance(function_args, dict):
                 raise ValueError("argumanlar bir JSON nesnesi degil")
         except (json.JSONDecodeError, ValueError) as e:
-            print(f"{Fore.RED}[AGENT ERROR] Gecersiz tool argumani: {e}{Style.RESET_ALL}")
+            logger.warning("Geçersiz araç argümanı: %s", type(e).__name__)
             return {"error": "Arac argumanlari okunamadi. Tarihleri ve kisi sayisini kullanicidan tekrar teyit et."}
 
-        print(f"[AGENT LOG] Model Tool Tetikledi: {Fore.GREEN}{function_name}{Style.RESET_ALL} ile argümanlar: {Fore.GREEN}{function_args}{Style.RESET_ALL}")
+        logger.info("%s: araç çağrısı %s", mask_id(session.session_id), function_name)
 
         if function_name != "check_reservation_status":
             return {"error": f"Bilinmeyen arac: {function_name}"}
@@ -205,5 +205,5 @@ class ReservationAgent:
                 guest_count=guest_count,
             )
         except Exception as e:
-            print(f"{Fore.RED}[AGENT ERROR] Musaitlik servisi hatasi: {type(e).__name__}: {e}{Style.RESET_ALL}")
+            logger.error("Müsaitlik servisi hatası: %s: %s", type(e).__name__, e)
             return {"error": "Musaitlik sistemine su an ulasilamiyor. Kullaniciya kisa sure sonra donus yapilacagini soyle."}

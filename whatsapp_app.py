@@ -31,6 +31,8 @@ from dotenv import load_dotenv
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 
+from log_utils import setup_logging
+
 load_dotenv()
 
 logger = logging.getLogger("whatsapp")
@@ -237,7 +239,7 @@ def main() -> None:
     import availability_backend
     import config
 
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    setup_logging()
     settings = WhatsAppSettings.from_env()
     problems = settings.problems() + config.llm_problems() + availability_backend.config_problems()
     if problems:
