@@ -89,6 +89,9 @@ ALLOW_NO_AUTH = os.getenv("ALLOW_NO_AUTH", "false").lower() in ("1", "true", "ye
 # Tesisin saat dilimi. "Bugün" ve göreli tarihler buna göre hesaplanır.
 TIMEZONE = os.getenv("TIMEZONE", "Europe/Istanbul")
 
+# Asistanın söyleyebileceği tesis bilgileri (ad, evcil hayvan, giriş saati...)
+PROPERTY_PROFILE_PATH = os.getenv("PROPERTY_PROFILE_PATH", "").strip() or "tesis/property.json"
+
 # Müsaitlik kaynağı: "mock" (deneme verisi) veya "otel" (otel-projesi takvimi).
 AVAILABILITY_BACKEND = os.getenv("AVAILABILITY_BACKEND", "mock").strip().lower()
 # otel-projesi backend kök adresi, ör. https://api.ornek.com (sonunda /api yok)

@@ -33,3 +33,6 @@ data/
 *.db
 *.db-wal
 *.db-shm
+
+# Gerçek tesis bilgileri (örnek dosya repoda kalır)
+tesis/property.json

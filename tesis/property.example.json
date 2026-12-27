@@ -1,0 +1,11 @@
+{
+  "name": "Örnek Villa",
+  "facts": {
+    "Giriş ve çıkış saati": "Giriş 16:00'dan sonra, çıkış 10:00'a kadar",
+    "Evcil hayvan": "Kabul edilir, bir kez 1.500 TL temizlik ücreti alınır",
+    "Havuz": "Özel havuz, dışarıdan görünmez",
+    "Denize uzaklık": "800 metre, yürüyerek gidilir",
+    "Kahvaltı": "Dahil değil, mutfak tam donanımlı"
+  },
+  "privacy_url": ""
+}
