@@ -30,6 +30,8 @@ Asistan rezervasyonu **onaylamaz, iptal etmez ve para almaz**. Bunlar her zaman 
 | `mock_backend.py`, `otel_backend.py` | Deneme takvimi ve otel-projesi takvimi |
 | `property_profile.py`, `tesis/` | Tesis bilgileri |
 | `ops_store.py`, `notifier.py` | Talepler, kullanım sayacı, yetkiliye haber |
+| `panel_sync.py` | Talepleri otel-projesi paneline yazar, oradaki kararı okur |
+| `preflight.py` | Canlıya geçmeden önce ayarları dener |
 | `session_manager.py`, `session_store.py` | Konuşma hafızası |
 | `main.py`, `whatsapp_app.py` | API ve terminal, WhatsApp modu |
 | `scenarios.py`, `evaluate.py` | Uydurma misafirlerle deneme |
@@ -71,6 +73,33 @@ OTEL_PROPERTY_SLUG=villanin-slugi                       # /api/properties/<slug>
 ```
 
 Kapasite, en az gece, özellikler, doluluk ve gecelik fiyat siteden okunur. Takvim yalnızca onaylı rezervasyonları ve kapatılan günleri dolu gösterir, bu yüzden kesin onayı yetkili verir. Fiyatı girilmemiş gece satılmaz. Son 48 saatte aynı geceler için başka bir talep açıldıysa misafire yerin ayrılmış olmadığı söylenir.
+
+### Talepleri panelden onaylamak
+
+```env
+OTEL_ASSISTANT_KEY=...    # otel-projesi'ndeki ASSISTANT_API_KEY ile aynı, en az 32 karakter
+```
+
+1. Misafir rezervasyon isteyince talep panelde **Rezervasyonlar** bölümüne "Asistan" kaynağıyla, beklemede düşer.
+2. Yetkili panelde onaylar veya reddeder. Misafir sorduğunda asistan gerçek durumu söyler; onaylanmamış talebe "onaylandı" diyemez.
+3. Panel cevap vermezse talep kaybolmaz, `PANEL_SYNC_MINUTES` aralıkla yeniden denenir.
+
+Onayı misafire asistan kendiliğinden yazmaz. Paneldeki **Yaz** bağlantısı misafirle WhatsApp konuşmasını açar.
+
+**Tarihleri hemen kapatma (isteğe bağlı).** Panelde villanın sayfasındaki "Asistanın aldığı tarihleri hemen kapat" anahtarı kapalı gelir. Açılınca asistanın aldığı geceler sitede ve villanın iCal adresinde hemen kapanır, talep yine onay bekler. Onay süresi (varsayılan 24 saat) dolarsa, talep reddedilir veya iptal edilirse geceler yeniden açılır. Aynı geceleri aynı anda isteyen iki misafirden yalnızca biri alır. Airbnb iCal adresini yaklaşık 3 saatte bir okur; o arada orada gelen rezervasyon çakışabilir.
+
+`evaluate.py`, terminal denemesi ve `WHATSAPP_DRY_RUN` panele hiçbir şey yazmaz.
+
+### Canlıya geçiş kontrolü
+
+```bash
+python preflight.py             # hiçbir yere yazmaz, sıradaki eksiği söyler
+python preflight.py --telegram  # sana bir deneme bildirimi gönderir
+```
+
+### Render'a kurulum
+
+`render.yaml` hazırdır: Render'da **New > Blueprint** ile bu repoyu seçin, sorulan değerleri yazın. Meta'daki webhook doğrulama metni, Render'ın ürettiği `WHATSAPP_VERIFY_TOKEN` değeridir.
 
 ## API
 
@@ -115,6 +144,7 @@ Meta, 1 Ekim 2026'dan beri numara başına ayda ilk 1.000 yanıtı ücretsiz ver
 * Konuşmalar 30 gün (`SESSION_RETENTION_DAYS`), talepler ve misafir başına mesaj sayıları 180 gün (`REQUEST_RETENTION_DAYS`) sonra silinir. `data/` klasörü repoya girmez.
 * Mesajlar seçtiğiniz model sağlayıcısına gider. Aydınlatma metninin adresini `tesis/property.json` içindeki `privacy_url` alanına yazın; ilk cevaba eklenir.
 * İlk cevapta karşıdakinin yapay zekâ olduğu söylenir.
+* Misafir verisinin silinmesini isterse `POST /session/clear` yanıtındaki `panel_booking_ids`, panelden elle silinmesi gereken kayıtlardır.
 
 ## Docker
 

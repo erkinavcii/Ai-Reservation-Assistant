@@ -1,0 +1,58 @@
+# Render kurulumu: render.com > New > Blueprint > bu repo.
+# Buradaki değerlerin hiçbiri gizli değildir. "sync: false" olanları Render
+# kurulumda sorar; anahtarları yalnızca oraya yazın, bu dosyaya yazmayın.
+#
+# plan: free denemek içindir. 15 dakika mesaj gelmezse uyur, ilk cevap yaklaşık
+# bir dakika gecikir ve uyanınca eski konuşmaları hatırlamaz (talepler panelde
+# durur). Gerçek misafire açarken ücretli plana geçin ve aşağıdaki diski açın.
+services:
+  - type: web
+    name: rezervasyon-asistani
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerCommand: python whatsapp_app.py
+    healthCheckPath: /health
+    autoDeployTrigger: checksPass
+    # disk:
+    #   name: asistan-data
+    #   mountPath: /app/data
+    #   sizeGB: 1
+    envVars:
+      # Villa ve panel
+      - key: AVAILABILITY_BACKEND
+        value: otel
+      - key: OTEL_API_BASE_URL        # otel-projesi arka ucunun adresi, sonunda /api yok
+        sync: false
+      - key: OTEL_PROPERTY_SLUG       # villanın sitedeki adresinin son parçası
+        sync: false
+      - key: OTEL_ASSISTANT_KEY       # otel-projesi'ndeki ASSISTANT_API_KEY ile aynı
+        sync: false
+      - key: PROPERTY_PROFILE_JSON    # tesis/property.example.json biçiminde, tek satır
+        sync: false
+      # Yapay zekâ modeli
+      - key: DEEPSEEK_API_KEY
+        sync: false
+      # Sana haber
+      - key: OWNER_NOTIFY
+        value: telegram
+      - key: OWNER_TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: OWNER_TELEGRAM_CHAT_ID
+        sync: false
+      # WhatsApp. Önce yalnızca kendi numaranı yaz (905551112233); boşaltınca herkese açılır.
+      - key: WHATSAPP_ENABLED
+        value: "true"
+      - key: WHATSAPP_ALLOWED_NUMBERS
+        sync: false
+      - key: WHATSAPP_VERIFY_TOKEN
+        generateValue: true
+      - key: WHATSAPP_APP_SECRET
+        sync: false
+      - key: WHATSAPP_ACCESS_TOKEN
+        sync: false
+      - key: WHATSAPP_PHONE_NUMBER_ID
+        sync: false
+      # Açılışta bağlantıları dener, sonucu "Logs" sayfasına yazar.
+      - key: PREFLIGHT_ON_START
+        value: "true"
