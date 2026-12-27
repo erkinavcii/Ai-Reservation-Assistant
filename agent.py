@@ -3,7 +3,8 @@ from datetime import datetime
 from typing import Dict, Any, List, Optional
 from zoneinfo import ZoneInfo
 import openai
-from config import get_openai_client, DEEPSEEK_MODEL, TIMEZONE
+import config
+from config import get_openai_client, TIMEZONE
 from session_manager import ChatSession
 import availability_backend
 from colorama import Fore, Style, init
@@ -73,6 +74,13 @@ KURALLAR:
 6. Mesajların WhatsApp veya Sahibinden formatına uygun olarak kısa, net ve emojilerle zenginleştirilmiş olsun. Çok uzun paragraflar yazma.
 """
 
+def _reasoning(message: Any) -> Dict[str, str]:
+    """Düşünme modu açıksa DeepSeek, araç kullanılan konuşmalarda bu metnin
+    sonraki isteklerde aynen geri gönderilmesini ister; yoksa 400 döner."""
+    text = getattr(message, "reasoning_content", None)
+    return {"reasoning_content": text} if isinstance(text, str) and text else {}
+
+
 class ReservationAgent:
     def __init__(self):
         self.client = get_openai_client()
@@ -105,13 +113,12 @@ class ReservationAgent:
             return "Rezervasyon sistemimizde gecici bir aksaklik yasaniyor. Lutfen biraz sonra tekrar deneyin."
 
         try:
-            print(f"[AGENT LOG] DeepSeek modeline istek atiliyor ({DEEPSEEK_MODEL})...")
+            print(f"[AGENT LOG] Modele istek atiliyor ({config.LLM_MODEL})...")
             response = self.client.chat.completions.create(
-                model=DEEPSEEK_MODEL,
                 messages=session.messages,
                 tools=[RESERVATION_TOOL],
                 tool_choice="auto",
-                temperature=0.3  # Rezervasyon kararlarinda daha tutarli olması icin dusuk sicaklik
+                **config.llm_request_options(),
             )
         except openai.AuthenticationError as e:
             print(f"{Fore.RED}[AGENT ERROR] DeepSeek API anahtari gecersiz: {e}{Style.RESET_ALL}")
@@ -131,6 +138,7 @@ class ReservationAgent:
             session.append({
                 "role": "assistant",
                 "content": response_message.content or "",
+                **_reasoning(response_message),
                 "tool_calls": [
                     {
                         "id": tc.id,
@@ -158,7 +166,7 @@ class ReservationAgent:
         # Tool cagrisi yoksa, bu final yanittir
         assistant_reply = response_message.content
         if assistant_reply:
-            session.add_message("assistant", assistant_reply)
+            session.append({"role": "assistant", "content": assistant_reply, **_reasoning(response_message)})
             return assistant_reply
         
         return "Size nasil yardimci olabilirim?"

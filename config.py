@@ -1,13 +1,80 @@
+import logging
 import os
+from urllib.parse import urlparse
+
 from dotenv import load_dotenv
 from openai import OpenAI
 
-# Load environment variables
 load_dotenv()
 
-DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY", "sk-placeholder-replace-with-your-key")
-DEEPSEEK_BASE_URL = os.getenv("DEEPSEEK_BASE_URL", "https://api.deepseek.com")
-DEEPSEEK_MODEL = os.getenv("DEEPSEEK_MODEL", "deepseek-chat")
+logger = logging.getLogger("config")
+
+
+def _first_env(*names, default=""):
+    """Listedeki ilk dolu ortam değişkenini döner."""
+    for name in names:
+        value = (os.getenv(name) or "").strip()
+        if value:
+            return value
+    return default
+
+
+# --- Dil modeli -------------------------------------------------------------
+# OpenAI uyumlu her sağlayıcıyla çalışır. Eski DEEPSEEK_* adları da geçerlidir.
+PLACEHOLDER_API_KEY = "sk-placeholder-replace-with-your-key"
+LLM_API_KEY = _first_env("LLM_API_KEY", "DEEPSEEK_API_KEY", default=PLACEHOLDER_API_KEY)
+LLM_BASE_URL = _first_env("LLM_BASE_URL", "DEEPSEEK_BASE_URL", default="https://api.deepseek.com")
+
+DEFAULT_MODEL = "deepseek-flash"
+# Kapatılan eski adlar (deepseek-chat ve -reasoner 24 Temmuz 2026'da); istek hata döner.
+RETIRED_DEEPSEEK_MODELS = ("deepseek-chat", "deepseek-reasoner", "deepseek-coder")
+
+
+def is_deepseek(base_url: str) -> bool:
+    host = (urlparse(base_url).hostname or "").lower()
+    return host == "deepseek.com" or host.endswith(".deepseek.com")
+
+
+def resolve_model(name: str, base_url: str) -> str:
+    """Kapatılmış DeepSeek adlarını güncel modele çevirir. Eski .env dosyaları
+    'deepseek-chat' yazdığı için yalnızca varsayılanı değiştirmek yetmez."""
+    if is_deepseek(base_url) and name in RETIRED_DEEPSEEK_MODELS:
+        logger.warning("%s modeli kapatıldı; yerine %s kullanılıyor. .env dosyasını güncelleyin.",
+                       name, DEFAULT_MODEL)
+        return DEFAULT_MODEL
+    return name
+
+
+LLM_MODEL = resolve_model(_first_env("LLM_MODEL", "DEEPSEEK_MODEL", default=DEFAULT_MODEL), LLM_BASE_URL)
+
+# DeepSeek'te düşünme modu varsayılan olarak açıktır: cevabı yavaşlatır, çıktı
+# ücretini artırır ve temperature'ı geçersiz kılar. Kısa rezervasyon
+# konuşmalarında kapalı tutulur.
+LLM_THINKING = os.getenv("LLM_THINKING", "disabled").strip().lower()
+# Tek cevabın üst sınırı; model uzayıp gitmesin.
+LLM_MAX_TOKENS = int(os.getenv("LLM_MAX_TOKENS", "700"))
+
+
+def llm_problems() -> list:
+    """Sunucu başlamadan önce düzeltilmesi gereken model ayarları."""
+    if LLM_API_KEY in ("", PLACEHOLDER_API_KEY, "your_deepseek_api_key_here"):
+        return ["DEEPSEEK_API_KEY (veya LLM_API_KEY) tanımlı değil; asistan cevap üretemez."]
+    return []
+
+
+def llm_request_options() -> dict:
+    """Her model isteğine eklenen, sağlayıcıya göre değişen ayarlar."""
+    options = {"model": LLM_MODEL}
+    thinking = is_deepseek(LLM_BASE_URL) and LLM_THINKING == "enabled"
+    if is_deepseek(LLM_BASE_URL):
+        options["extra_body"] = {"thinking": {"type": "enabled" if thinking else "disabled"}}
+    if not thinking:
+        # Düşük sıcaklık: tarih ve fiyat cevapları tutarlı olsun.
+        options["temperature"] = 0.3
+        # Düşünme açıkken sınır konmaz; düşünme metni de bu sınırdan yer.
+        options["max_tokens"] = LLM_MAX_TOKENS
+    return options
+
 
 # LLM çağrısı için zaman aşımı (saniye) ve yeniden deneme sayısı.
 # SDK varsayılanı 600 sn; müşteri 10 dakika cevap beklememeli.
@@ -33,11 +100,10 @@ OTEL_HTTP_TIMEOUT_SECONDS = float(os.getenv("OTEL_HTTP_TIMEOUT_SECONDS", "10"))
 OTEL_CACHE_SECONDS = float(os.getenv("OTEL_CACHE_SECONDS", "60"))
 
 
-# Initialize OpenAI client with DeepSeek settings
 def get_openai_client():
     return OpenAI(
-        api_key=DEEPSEEK_API_KEY,
-        base_url=DEEPSEEK_BASE_URL,
+        api_key=LLM_API_KEY,
+        base_url=LLM_BASE_URL,
         timeout=LLM_TIMEOUT_SECONDS,
         max_retries=LLM_MAX_RETRIES,
     )

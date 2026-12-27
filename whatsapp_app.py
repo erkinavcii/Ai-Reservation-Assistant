@@ -235,10 +235,11 @@ def create_app(settings: Optional[WhatsAppSettings] = None,
 def main() -> None:
     import uvicorn
     import availability_backend
+    import config
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     settings = WhatsAppSettings.from_env()
-    problems = settings.problems() + availability_backend.config_problems()
+    problems = settings.problems() + config.llm_problems() + availability_backend.config_problems()
     if problems:
         for problem in problems:
             print(problem)

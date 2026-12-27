@@ -134,7 +134,7 @@ if __name__ == "__main__":
             print(f"{Fore.RED}API_AUTH_TOKEN tanimli degil. .env dosyasina ekleyin "
                   f"(yerel deneme icin ALLOW_NO_AUTH=true).{Style.RESET_ALL}")
             sys.exit(1)
-        problems = availability_backend.config_problems()
+        problems = config.llm_problems() + availability_backend.config_problems()
         if problems:
             for problem in problems:
                 print(f"{Fore.RED}{problem}{Style.RESET_ALL}")

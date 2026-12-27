@@ -8,8 +8,8 @@ def tool_call(call_id, name, arguments):
     return NS(id=call_id, function=NS(name=name, arguments=arguments))
 
 
-def reply(content=None, tool_calls=None):
-    return NS(choices=[NS(message=NS(content=content, tool_calls=tool_calls))])
+def reply(content=None, tool_calls=None, **extra):
+    return NS(choices=[NS(message=NS(content=content, tool_calls=tool_calls, **extra))])
 
 
 class FakeClient:
@@ -19,12 +19,14 @@ class FakeClient:
     def __init__(self, responder):
         self.responder = responder
         self.requests = []
+        self.options = []
         self.chat = NS(completions=NS(create=self._create))
 
     def _create(self, **kwargs):
         messages = kwargs["messages"]
         assert_valid_history(messages)
         self.requests.append([dict(m) for m in messages])
+        self.options.append({k: v for k, v in kwargs.items() if k != "messages"})
         return self.responder(messages)
 
 
