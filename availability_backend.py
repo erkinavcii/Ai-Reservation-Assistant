@@ -4,7 +4,8 @@ AVAILABILITY_BACKEND=mock  -> mock_backend (deneme verisi)
 AVAILABILITY_BACKEND=otel  -> otel-projesi'nin gerçek takvimi
 """
 import threading
-from typing import Any, Dict, List, Optional
+from datetime import date
+from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
 import config
@@ -50,16 +51,25 @@ def get_backend():
         return _backend
 
 
-def check_reservation_status(start_date: str, end_date: str, guest_count: int) -> Dict[str, Any]:
+def check_reservation_status(start_date: str, end_date: str, guest_count: int,
+                             own_stay: Optional[Tuple[date, date]] = None) -> Dict[str, Any]:
     return get_backend().check_reservation_status(
-        start_date=start_date, end_date=end_date, guest_count=guest_count,
+        start_date=start_date, end_date=end_date, guest_count=guest_count, own_stay=own_stay,
     )
 
 
-def find_free_dates(earliest: str, latest: str, nights: int, guest_count: int) -> Dict[str, Any]:
+def find_free_dates(earliest: str, latest: str, nights: int, guest_count: int,
+                    own_stay: Optional[Tuple[date, date]] = None) -> Dict[str, Any]:
     return get_backend().find_free_dates(
-        earliest=earliest, latest=latest, nights=nights, guest_count=guest_count,
+        earliest=earliest, latest=latest, nights=nights, guest_count=guest_count, own_stay=own_stay,
     )
+
+
+def forget_calendar() -> None:
+    """Önbellekteki takvimi atar (deneme takviminde önbellek yoktur)."""
+    forget = getattr(_backend, "forget_calendar", None)
+    if forget:
+        forget()
 
 
 def known_property_info() -> Optional[Dict[str, Any]]:
@@ -76,7 +86,7 @@ def warm_up() -> None:
 
     def load():
         try:
-            get_backend()._load()
+            get_backend().warm()
         except Exception:
             pass
     threading.Thread(target=load, daemon=True).start()

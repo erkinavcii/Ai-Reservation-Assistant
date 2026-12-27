@@ -95,11 +95,34 @@ _CONDITION = re.compile(
     r"\b(?:once|when|if|after|until|before|as soon as|когда|если|после|как только|пока)\b", re.I)
 
 
-def _claims_done(text: str) -> bool:
-    if _DONE_TR.search(text):
+# "Sizin için ayırdım": geceler panelde gerçekten tutulmuyorsa söylenemez
+_HELD = re.compile(
+    r"\b(?:sizin\s+için|adınıza|size)\s+(?:[^.!?\n]{0,20}\s)?(?:ayır(?:dım|dık)|ayrıl(?:dı|mıştır)|tut(?:tum|tuk|uldu|uluyor|uyoruz))\b|"
+    r"\b(?:tarihler|geceler|villa|yeriniz)\w*\s+(?:[^.!?\n]{0,20}\s)?(?:ayır(?:dım|dık)|ayrıl(?:dı|mıştır)|tutuldu)\b|"
+    r"(?<!not )(?<!n't )\b(?:held|holding|reserved|set\s+aside)\b[^.!?\n]{0,25}\bfor\s+you\b|"
+    r"\b(?:забронировал|зарезервирова|удержива)\w*[^.!?\n]{0,25}\b(?:за\s+вами|для\s+вас)\b", re.I)
+
+_PAYMENT = re.compile(r"ödeme|kapora|payment|deposit|оплат", re.I)
+# Yetkilinin panelde verdiği karar -> o karardan sonra söylenebilecek sözler
+_ALLOWED_AFTER = {
+    "confirmed": re.compile(r"onaylan|kesinleş|confirmed|booked|secured|подтвержд", re.I),
+    "cancelled": re.compile(r"iptal\s+edil|cancell?ed|отмен", re.I),
+}
+
+
+def _claims_done(text: str, request_status: str = "") -> bool:
+    allowed = _ALLOWED_AFTER.get(request_status)
+
+    def unfounded(match: "re.Match") -> bool:
+        said = match.group(0)
+        return not (allowed and allowed.search(said) and not _PAYMENT.search(said))
+
+    if any(unfounded(m) for m in _DONE_TR.finditer(text)):
         return True
     for sentence in re.split(r"[.!?\n]+", text):
-        if (_DONE_EN.search(sentence) or _DONE_RU.search(sentence)) and not _CONDITION.search(sentence):
+        if _CONDITION.search(sentence):
+            continue
+        if any(unfounded(m) for pattern in (_DONE_EN, _DONE_RU) for m in pattern.finditer(sentence)):
             return True
     return False
 
@@ -130,10 +153,13 @@ def _discount_is_in_facts(reply: str, facts_text: str) -> bool:
     return bool(said) and said <= _percents(facts_text)
 
 
-def find_problems(reply: str, allowed_amounts: Iterable[float], facts_text: str = "") -> List[str]:
+def find_problems(reply: str, allowed_amounts: Iterable[float], facts_text: str = "",
+                  request_status: str = "") -> List[str]:
     """Cevaptaki sorunları modele düzeltme olarak verilebilecek cümlelerle döner.
 
     facts_text: tesis bilgileri. Orada yazan tutar ve indirimler söylenebilir.
+    request_status: misafirin talebinin gerçek durumu. "confirmed" ise onaylandığı,
+    "cancelled" ise iptal edildiği, "held" ise yerin ayrıldığı söylenebilir.
     """
     problems = []
     allowed = set(allowed_amounts) | extract_amounts(facts_text)
@@ -143,9 +169,11 @@ def find_problems(reply: str, allowed_amounts: Iterable[float], facts_text: str 
     if not _discount_is_in_facts(reply, facts_text) and (
             _DISCOUNT_PROMISE.search(reply) or _DISCOUNT_PERCENT.search(reply)):
         problems.append("İndirim sözü verdin. İndirime yalnızca tesis yetkilisi karar verir.")
-    if _claims_done(reply):
+    if _claims_done(reply, request_status):
         problems.append("Rezervasyon, iptal veya ödeme tamamlanmış gibi yazdın. Bunları sen yapamazsın; "
                         "talep yalnızca iletilir, onayı yetkili verir.")
+    if request_status not in ("held", "confirmed") and _HELD.search(reply):
+        problems.append("Yerin ayrıldığını yazdın ama geceler tutulmuyor. Talebin iletildiğini ve onay beklediğini söyle.")
     if any(m.group(0).rstrip(".,!?;:") not in facts_text for m in _LINK.finditer(reply)):
         problems.append("Tesis bilgilerinde olmayan bir bağlantı yazdın. Bağlantı paylaşma.")
     if any(m.group(0).strip() not in facts_text for m in _IBAN.finditer(reply)):

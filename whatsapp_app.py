@@ -13,7 +13,8 @@ Güvenlik:
                              doğrulanmadan hiçbir mesaj işlenmez.
   - WHATSAPP_ALLOWED_NUMBERS doluysa yalnızca o numaralara cevap verilir
     (deneme aşaması için).
-  - WHATSAPP_DRY_RUN=true iken cevap gönderilmez, yalnızca loglanır.
+  - WHATSAPP_DRY_RUN=true iken cevap gönderilmez, panele talep yazılmaz;
+    yalnızca loglanır.
 
 Davranış:
   - Art arda gelen kısa mesajlar birkaç saniye beklenip tek seferde cevaplanır.
@@ -339,8 +340,16 @@ def create_app(settings: Optional[WhatsAppSettings] = None,
     async def lifespan(_: FastAPI):
         import availability_backend
         availability_backend.warm_up()
+        import panel_sync
+        # Kuru denemede hiçbir yere yazılmaz; talepler yalnızca kayıtta kalır.
+        panel = None if settings.dry_run else panel_sync.create_panel_sync(agent.store, agent.notifier)
+        if panel:
+            agent.panel = panel
+            panel.start()
         yield
         batcher.flush_all()
+        if panel:
+            panel.stop()
 
     app = FastAPI(title="AI Reservation Assistant - WhatsApp", lifespan=lifespan)
 
@@ -391,11 +400,12 @@ def main() -> None:
     import availability_backend
     import config
     import notifier
+    import panel_sync
 
     setup_logging()
     settings = WhatsAppSettings.from_env()
     problems = (settings.problems() + config.llm_problems() + availability_backend.config_problems()
-                + notifier.config_problems())
+                + panel_sync.config_problems() + notifier.config_problems())
     if not settings.dry_run and config.OWNER_NOTIFY == "log":
         # Asistan misafire "yetkiliye ilettim" diyor; bu sözün birine ulaşması gerekir.
         problems.append("OWNER_NOTIFY=telegram veya webhook olmalı; yoksa talepler kimseye ulaşmaz.")
@@ -407,6 +417,10 @@ def main() -> None:
         print("WHATSAPP_DRY_RUN açık: cevaplar gönderilmeyecek, yalnızca loglanacak.")
     if settings.allowed_numbers:
         print(f"Yalnızca {len(settings.allowed_numbers)} izinli numaraya cevap verilecek.")
+    if _env_bool("PREFLIGHT_ON_START"):
+        # Komut satırı olmayan sunucularda ayarların doğruluğu loglardan görülsün.
+        import preflight
+        threading.Thread(target=lambda: print(preflight.report(preflight.run_checks()), flush=True), daemon=True).start()
     port = int(os.getenv("WHATSAPP_PORT", os.getenv("PORT", "8001")))
     host = os.getenv("HOST", "0.0.0.0")
     uvicorn.run(create_app(settings), host=host, port=port)

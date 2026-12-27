@@ -15,6 +15,7 @@ from agent import ReservationAgent
 import availability_backend
 import config
 import notifier
+import panel_sync
 from log_utils import setup_logging
 from colorama import Fore, Style, init
 
@@ -36,7 +37,12 @@ def require_api_key(x_api_key: Optional[str] = Header(default=None)):
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     availability_backend.warm_up()
+    agent.panel = panel_sync.create_panel_sync(agent.store, agent.notifier)
+    if agent.panel:
+        agent.panel.start()
     yield
+    if agent.panel:
+        agent.panel.stop()
 
 
 app = FastAPI(
@@ -96,13 +102,15 @@ def clear_session(session_id: str = Body(..., embed=True, min_length=1, max_leng
                   delete_requests: bool = Body(False, embed=True)):
     """
     Konuşmayı siler. Misafir verilerinin silinmesini isterse delete_requests=true
-    ile bu konuşmadan açılan talepler de silinir.
+    ile bu konuşmadan açılan talepler de silinir. panel_booking_ids, otel-projesi
+    panelinde kalan kayıtlardır; onları yetkili panelden siler.
     """
     session = session_manager.get_or_create_session(session_id)
     with session.lock:
         session.clear()
+    left_in_panel = agent.store.panel_ids(session_id) if delete_requests else []
     deleted = agent.store.delete_session_requests(session_id) if delete_requests else 0
-    return {"status": "success", "deleted_requests": deleted}
+    return {"status": "success", "deleted_requests": deleted, "panel_booking_ids": left_in_panel}
 
 
 @app.get("/requests", dependencies=[Depends(require_api_key)])
@@ -126,7 +134,8 @@ def stats(days: int = Query(30, ge=1, le=365)) -> Dict[str, Any]:
 
 
 def startup_problems() -> List[str]:
-    return config.llm_problems() + availability_backend.config_problems() + notifier.config_problems()
+    return (config.llm_problems() + availability_backend.config_problems()
+            + panel_sync.config_problems() + notifier.config_problems())
 
 
 def run_interactive_cli():

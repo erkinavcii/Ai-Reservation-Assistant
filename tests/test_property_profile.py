@@ -21,6 +21,11 @@ class ProfileTests(unittest.TestCase):
                                         "privacy_url": "https://example.com/kvkk"}))
         self.assertEqual((p.name, p.facts, p.privacy_url), ("Villa X", {"Havuz": "Var"}, "https://example.com/kvkk"))
 
+    def test_setting_comes_before_the_file(self):
+        with mock.patch.multiple(config, PROPERTY_PROFILE_JSON='{"name": "Villa Y"}',
+                                 PROPERTY_PROFILE_PATH=self.write({"name": "Villa X"})):
+            self.assertEqual(pp.load_profile().name, "Villa Y")
+
     def test_example_is_only_used_with_the_trial_calendar(self):
         with mock.patch.object(config, "AVAILABILITY_BACKEND", "mock"):
             self.assertEqual(pp.load_profile("yok.json").name, "Örnek Villa")

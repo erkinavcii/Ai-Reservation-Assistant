@@ -189,13 +189,28 @@ class OtelBackendTests(unittest.TestCase):
 
     def test_warm_up_runs_only_with_the_real_calendar(self):
         loaded = threading.Event()
-        fake = mock.Mock(_load=mock.Mock(side_effect=lambda: loaded.set()))
+        fake = mock.Mock(warm=mock.Mock(side_effect=lambda: loaded.set()))
         with mock.patch.object(availability_backend, "_backend", fake):
             availability_backend.warm_up()
             self.assertFalse(loaded.wait(0.05))
             with mock.patch.object(config, "AVAILABILITY_BACKEND", "otel"):
                 availability_backend.warm_up()
                 self.assertTrue(loaded.wait(2))
+
+
+    def test_sleeping_server_gets_longer_only_in_the_background(self):
+        seen = []
+
+        def record(request):
+            seen.append(request.extensions["timeout"]["read"])
+            return original(request)
+        server = FakeServer()
+        original, server.handler = server.handler, record
+        b = backend_for(server)
+        b.warm()
+        b._cache.clear()
+        b._load()
+        self.assertEqual(seen, [90.0, 90.0, b.timeout, b.timeout])
 
 
 class _noop:

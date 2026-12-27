@@ -15,7 +15,7 @@ from config import get_openai_client
 from log_utils import mask_id, message_content_enabled
 from notifier import OwnerNotifier
 from ops_store import create_ops_store
-from prompts import build_system_prompt, facts_text
+from prompts import build_system_prompt, facts_text, request_line, request_status
 from property_profile import PropertyProfile, load_profile
 from reply_guard import find_problems, promises_follow_up
 from session_manager import ChatSession
@@ -40,10 +40,14 @@ def _reasoning(message: Any) -> Dict[str, str]:
 
 class ReservationAgent:
     def __init__(self, client: Any = None, store: Any = None, notifier: Any = None,
-                 profile: Optional[PropertyProfile] = None, clock: Callable[[], float] = time.time):
+                 profile: Optional[PropertyProfile] = None, clock: Callable[[], float] = time.time,
+                 panel: Any = None):
         self.client = client or get_openai_client()
         self.store = store or create_ops_store()
         self.notifier = notifier or OwnerNotifier(self.store)
+        # otel-projesi paneli. Sunucular açılışta bağlar; terminal denemesi ve
+        # evaluate.py bağlamaz, uydurma misafirler panele yazılmaz.
+        self.panel = panel
         self._profile = profile or load_profile()
         self.clock = clock
 
@@ -68,20 +72,25 @@ class ReservationAgent:
         now = self.clock()
         state = session.state
         state["language"] = language = texts.detect_language(user_message, state.get("language"))
-        toolbox = ToolBox(session, self.store, self.notifier, now)
+        toolbox = ToolBox(session, self.store, self.notifier, now, self.panel)
         self.store.add_message(session.session_id)
 
         if self._over_limit(session, now):
             return self._limit_reply(session, toolbox, now)
         availability_backend.warm_up()
+        if self.panel:
+            self.panel.refresh_guest(session.session_id)
 
         profile = self.profile
+        today = datetime.fromtimestamp(now, ZoneInfo(config.TIMEZONE)).date()
+        request = self.store.latest_booking(session.session_id)
+        status = request_status(request, now)
         session.set_system_prompt(build_system_prompt(
-            profile, datetime.fromtimestamp(now, ZoneInfo(config.TIMEZONE)).date(), session.known_details()))
+            profile, today, session.known_details(), request_line(request, status, now) if status else ""))
         session.add_message("user", user_message)
 
         try:
-            reply = self._checked_reply(session, toolbox, profile)
+            reply = self._checked_reply(session, toolbox, profile, status, request)
         except ModelUnavailable:
             toolbox.hand_off("system_error")
             return texts.text("connection", language)
@@ -98,10 +107,13 @@ class ReservationAgent:
 
     # --- Model --------------------------------------------------------------
 
-    def _checked_reply(self, session: ChatSession, toolbox: ToolBox, profile: PropertyProfile) -> Optional[str]:
+    def _checked_reply(self, session: ChatSession, toolbox: ToolBox, profile: PropertyProfile,
+                       status: str = "", request: Optional[Dict[str, Any]] = None) -> Optional[str]:
         """Denetimden geçen cevabı geçmişe ekleyip döner. Model bir kez
         düzeltme şansı alır; yine geçmezse None."""
         facts = facts_text(profile)
+        # Misafirin kendi talebinin tutarı, fiyat geçerliliği dolsa da söylenebilir.
+        own_price = [request["total_price"]] if status in ("pending", "held", "confirmed") and request["total_price"] else []
         corrections: List[Dict[str, Any]] = []
         budget = MAX_MODEL_CALLS
         for _ in range(2):
@@ -109,7 +121,8 @@ class ReservationAgent:
             if message is None:
                 return None
             reply = (message.content or "").strip()
-            problems = (find_problems(reply, self._quoted_amounts(session, toolbox.now), facts)
+            problems = (find_problems(reply, self._quoted_amounts(session, toolbox.now) + own_price, facts,
+                                      toolbox.booked or status)
                         if reply else ["Boş cevap verdin. Misafire kısa bir cevap yaz."])
             if not problems:
                 session.append({"role": "assistant", "content": reply, **_reasoning(message)})

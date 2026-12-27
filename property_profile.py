@@ -64,6 +64,8 @@ def parse_profile(data: Any) -> PropertyProfile:
 def load_profile(path: Optional[str] = None) -> PropertyProfile:
     """Dosya yoksa: deneme takviminde örnek tesis, gerçek takvimde boş profil.
     Örnek bilgiler gerçek misafire asla söylenmez."""
+    if path is None and config.PROPERTY_PROFILE_JSON:
+        return parse_profile(json.loads(config.PROPERTY_PROFILE_JSON))
     path = path or config.PROPERTY_PROFILE_PATH
     if not os.path.isfile(path):
         if config.AVAILABILITY_BACKEND != "mock":

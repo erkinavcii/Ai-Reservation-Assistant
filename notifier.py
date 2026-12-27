@@ -10,8 +10,10 @@ Bu dosya misafire hiçbir şey göndermez.
 """
 import logging
 import threading
+from datetime import datetime
 from typing import Any, Callable, Dict, List, Optional
 from urllib.parse import urlparse
+from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -60,6 +62,11 @@ def format_request(request: Dict[str, Any]) -> str:
     for key, label in (("guest_name", "Misafir"), ("contact", "İletişim"), ("language", "Dil"), ("note", "Not")):
         if request.get(key):
             lines.append(f"{label}: {request[key]}")
+    if request.get("panel_hold_until"):
+        until = datetime.fromisoformat(request["panel_hold_until"]).astimezone(ZoneInfo(config.TIMEZONE))
+        lines.append(f"Tarihler {until:%d.%m.%Y %H:%M} saatine kadar kapalı; onaylamazsan yeniden açılır")
+    if request.get("panel_error"):
+        lines.append(f"Panele yazılamadı, elle ekleyin: {request['panel_error']}")
     return "\n".join(lines)
 
 
@@ -81,7 +88,8 @@ class OwnerNotifier:
                     f"https://api.telegram.org/bot{config.OWNER_TELEGRAM_BOT_TOKEN}/sendMessage",
                     json={"chat_id": config.OWNER_TELEGRAM_CHAT_ID, "text": format_request(request)})
             elif config.OWNER_NOTIFY == "webhook":
-                fields = {k: v for k, v in request.items() if k not in ("session_id", "changed", "notified")}
+                fields = {k: v for k, v in request.items()
+                          if k not in ("session_id", "changed", "notified", "panel_ref", "panel_id", "panel_status")}
                 response = self.client.post(config.OWNER_WEBHOOK_URL,
                                             json={"text": format_request(request), "request": fields})
             else:

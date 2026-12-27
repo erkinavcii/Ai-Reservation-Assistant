@@ -90,6 +90,9 @@ ALLOW_NO_AUTH = os.getenv("ALLOW_NO_AUTH", "false").lower() in ("1", "true", "ye
 TIMEZONE = os.getenv("TIMEZONE", "Europe/Istanbul")
 
 # Asistanın söyleyebileceği tesis bilgileri (ad, evcil hayvan, giriş saati...)
+# Dosya taşımanın zor olduğu sunucularda aynı JSON, PROPERTY_PROFILE_JSON
+# değişkenine de yazılabilir; doluysa dosyadan önce gelir.
+PROPERTY_PROFILE_JSON = os.getenv("PROPERTY_PROFILE_JSON", "").strip()
 PROPERTY_PROFILE_PATH = os.getenv("PROPERTY_PROFILE_PATH", "").strip() or "tesis/property.json"
 
 # Müsaitlik kaynağı: "mock" (deneme verisi) veya "otel" (otel-projesi takvimi).
@@ -101,6 +104,11 @@ OTEL_PROPERTY_SLUG = os.getenv("OTEL_PROPERTY_SLUG", "").strip()
 OTEL_HTTP_TIMEOUT_SECONDS = float(os.getenv("OTEL_HTTP_TIMEOUT_SECONDS", "10"))
 # Takvim bu kadar saniye önbellekte tutulur (otel-projesi de 60 sn tutuyor).
 OTEL_CACHE_SECONDS = float(os.getenv("OTEL_CACHE_SECONDS", "60"))
+# Dolu ise rezervasyon talepleri otel-projesi paneline de yazılır. Panelin
+# ASSISTANT_API_KEY ayarıyla aynı değer olmalı.
+OTEL_ASSISTANT_KEY = os.getenv("OTEL_ASSISTANT_KEY", "").strip()
+# Yazılamayan talepler bu aralıkla yeniden denenir, paneldeki kararlar okunur.
+PANEL_SYNC_MINUTES = float(os.getenv("PANEL_SYNC_MINUTES", "10"))
 
 
 def get_openai_client():

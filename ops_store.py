@@ -8,6 +8,7 @@ import os
 import sqlite3
 import threading
 import time
+import uuid
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional
 
@@ -36,7 +37,11 @@ CREATE TABLE IF NOT EXISTS requests (
     guest_count INTEGER,
     total_price REAL,
     note        TEXT NOT NULL DEFAULT '',
-    notified    INTEGER NOT NULL DEFAULT 0
+    notified    INTEGER NOT NULL DEFAULT 0,
+    panel_ref    TEXT NOT NULL DEFAULT '',
+    panel_id     INTEGER,
+    panel_status TEXT NOT NULL DEFAULT '',
+    panel_hold_until TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_requests_status ON requests(status, created_at);
 CREATE TABLE IF NOT EXISTS usage (
@@ -56,6 +61,15 @@ CREATE TABLE IF NOT EXISTS activity (
 );
 """
 
+# Panel bağlantısından önce açılmış veritabanlarına eklenen sütunlar
+_LATER_COLUMNS = {"panel_ref": "TEXT NOT NULL DEFAULT ''", "panel_id": "INTEGER",
+                  "panel_status": "TEXT NOT NULL DEFAULT ''", "panel_hold_until": "TEXT NOT NULL DEFAULT ''"}
+
+# Panelin verdiği karar -> buradaki durum. panel_status boşsa talep panele henüz
+# yazılmamıştır; 'refused' panelin talebi kabul etmediğini gösterir.
+# 'removed' kaydın panelden silindiğini gösterir.
+PANEL_DECISIONS = {"confirmed": "confirmed", "rejected": "done", "cancelled": "done", "removed": "done"}
+
 _DETAIL_COLUMNS = ("reason", "guest_name", "contact", "language", "start_date", "end_date",
                    "guest_count", "total_price", "note")
 
@@ -73,6 +87,10 @@ class OpsStore:
         with self._lock:
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.executescript(SCHEMA)
+            present = {row["name"] for row in self._conn.execute("PRAGMA table_info(requests)")}
+            for column, definition in _LATER_COLUMNS.items():
+                if column not in present:
+                    self._conn.execute(f"ALTER TABLE requests ADD COLUMN {column} {definition}")
 
     # --- Talepler -----------------------------------------------------------
 
@@ -94,8 +112,8 @@ class OpsStore:
                 (session_id, kind, BOOKING, reason),
             ).fetchone()
             if row is None:
-                columns = ["created_at", "updated_at", "session_id", "kind", *details]
-                values = [now, now, session_id, kind, *details.values()]
+                columns = ["created_at", "updated_at", "session_id", "kind", "panel_ref", *details]
+                values = [now, now, session_id, kind, str(uuid.uuid4()), *details.values()]
                 cursor = self._conn.execute(
                     f"INSERT INTO requests ({', '.join(columns)}) VALUES ({', '.join('?' * len(columns))})", values)
                 request_id, changed = cursor.lastrowid, True
@@ -106,7 +124,8 @@ class OpsStore:
                 if changed:
                     assignments = ", ".join(f"{k}=?" for k in details)
                     self._conn.execute(
-                        f"UPDATE requests SET {assignments}, updated_at=?, status='new', notified=0 WHERE id=?",
+                        f"UPDATE requests SET {assignments}, updated_at=?, status='new', notified=0, "
+                        "panel_status='' WHERE id=?",
                         [*details.values(), now, request_id])
             saved = self._conn.execute("SELECT * FROM requests WHERE id=?", (request_id,)).fetchone()
         return {**dict(saved), "changed": changed}
@@ -135,6 +154,67 @@ class OpsStore:
     def mark_notified(self, request_id: int) -> None:
         with self._lock:
             self._conn.execute("UPDATE requests SET notified=1 WHERE id=?", (request_id,))
+
+    def latest_booking(self, session_id: str) -> Optional[Dict[str, Any]]:
+        """Misafirin en son rezervasyon talebi."""
+        with self._lock:
+            row = self._conn.execute("SELECT * FROM requests WHERE session_id=? AND kind=? ORDER BY id DESC LIMIT 1",
+                                     (session_id, BOOKING)).fetchone()
+        return dict(row) if row else None
+
+    # --- otel-projesi paneli ------------------------------------------------
+
+    def unsent_to_panel(self, today: str) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT * FROM requests WHERE kind=? AND status NOT IN {CLOSED} AND panel_status='' "
+                "AND panel_ref!='' AND start_date>=? ORDER BY id", (BOOKING, today)).fetchall()
+        return [dict(r) for r in rows]
+
+    def watched_in_panel(self, today: str) -> List[Dict[str, Any]]:
+        """Kararı değişebilecek talepler: bekleyenler ve konaklaması bitmemiş onaylılar."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM requests WHERE kind=? AND panel_status IN ('pending', 'confirmed') AND end_date>=? "
+                "ORDER BY id DESC", (BOOKING, today)).fetchall()
+        return [dict(r) for r in rows]
+
+    def set_panel_result(self, request: Dict[str, Any], panel_status: str, panel_id: Optional[int] = None,
+                         total_price: Optional[float] = None, hold_until: str = "") -> None:
+        """Panelin yanıtını yazar. Talep bu arada değiştiyse (updated_at farklı)
+        dokunmaz; yeni hali ayrıca gönderilecektir."""
+        with self._lock:
+            self._conn.execute(
+                "UPDATE requests SET panel_status=?, panel_hold_until=?, panel_id=COALESCE(?, panel_id), "
+                "total_price=COALESCE(?, total_price), "
+                # Yetkili onayı geri alıp yeniden beklemeye çekerse talep burada da açılır.
+                f"status=COALESCE(?, CASE WHEN status IN {CLOSED} THEN 'new' ELSE status END) "
+                "WHERE id=? AND updated_at=?",
+                (panel_status, hold_until, panel_id, total_price, PANEL_DECISIONS.get(panel_status),
+                 request["id"], request["updated_at"]))
+
+    def renew_panel_ref(self, request_id: int) -> Dict[str, Any]:
+        """Panelde karar verilmiş kayıt değişmez; değişiklik yeni bir talep olarak gider."""
+        with self._lock:
+            self._conn.execute("UPDATE requests SET panel_ref=?, panel_id=NULL, panel_status='' WHERE id=?",
+                               (str(uuid.uuid4()), request_id))
+            return dict(self._conn.execute("SELECT * FROM requests WHERE id=?", (request_id,)).fetchone())
+
+    def undo_request(self, saved: Dict[str, Any], previous: Optional[Dict[str, Any]]) -> None:
+        """Panel kabul etmeyen talebi geri alır: misafirin önceki talebi varsa o
+        hali geri gelir, yoksa kayıt silinir."""
+        with self._lock:
+            if previous and previous["id"] == saved["id"]:
+                columns = [c for c in previous if c != "id"]
+                self._conn.execute(f"UPDATE requests SET {', '.join(f'{c}=?' for c in columns)} WHERE id=?",
+                                   [*(previous[c] for c in columns), saved["id"]])
+            else:
+                self._conn.execute("DELETE FROM requests WHERE id=?", (saved["id"],))
+
+    def panel_ids(self, session_id: str) -> List[int]:
+        with self._lock:
+            return [row[0] for row in self._conn.execute(
+                "SELECT panel_id FROM requests WHERE session_id=? AND panel_id IS NOT NULL ORDER BY id", (session_id,))]
 
     def competing_requests(self, session_id: str, start_date: str, end_date: str,
                            within_seconds: float = 48 * 3600) -> int:

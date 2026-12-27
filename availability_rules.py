@@ -157,6 +157,23 @@ class CalendarBackend:
         """Kuralları ve gece sorgusunu döner; okunamazsa CalendarUnavailable fırlatır."""
         raise NotImplementedError
 
+    def _price_when_busy(self, d: date) -> Any:
+        """Dolu gecenin fiyatı; bilinmiyorsa BUSY."""
+        return BUSY
+
+    def _load_for(self, own_stay: Optional[Tuple[date, date]]) -> Tuple[StayRules, NightLookup]:
+        """own_stay: panelin bu misafir için kapattığı geceler. Misafir tarihini
+        uzatmak isterse kendi geceleri ona dolu görünmesin."""
+        rules, night = self._load()
+        if not own_stay:
+            return rules, night
+        start, end = own_stay
+
+        def lookup(d: date) -> Any:
+            value = night(d)
+            return self._price_when_busy(d) if value == BUSY and start <= d < end else value
+        return rules, lookup
+
     def _today(self) -> date:
         return datetime.now(ZoneInfo(self.timezone)).date()
 
@@ -172,7 +189,8 @@ class CalendarBackend:
         return None
 
     def check_reservation_status(self, start_date: str, end_date: str, guest_count: int,
-                                 today: Optional[date] = None) -> Dict[str, Any]:
+                                 today: Optional[date] = None,
+                                 own_stay: Optional[Tuple[date, date]] = None) -> Dict[str, Any]:
         """Belirli bir giriş-çıkış için müsaitlik ve toplam fiyat."""
         today = today or self._today()
         error, parsed = validate_request(start_date, end_date, guest_count, today)
@@ -181,7 +199,7 @@ class CalendarBackend:
         start, end, nights = parsed
 
         try:
-            rules, night = self._load()
+            rules, night = self._load_for(own_stay)
         except CalendarUnavailable as e:
             return e.payload
 
@@ -224,7 +242,8 @@ class CalendarBackend:
         return result
 
     def find_free_dates(self, earliest: str, latest: str, nights: int, guest_count: int,
-                        today: Optional[date] = None) -> Dict[str, Any]:
+                        today: Optional[date] = None,
+                        own_stay: Optional[Tuple[date, date]] = None) -> Dict[str, Any]:
         """'Temmuzda boş yer var mı?' gibi kesin tarihi olmayan sorular için,
         aralıkta istenen gece sayısına uyan boş dönemleri döner."""
         today = today or self._today()
@@ -241,7 +260,7 @@ class CalendarBackend:
         first = max(first, today)
 
         try:
-            rules, night = self._load()
+            rules, night = self._load_for(own_stay)
         except CalendarUnavailable as e:
             return e.payload
         too_many = self._too_many_guests(rules, guest_count)

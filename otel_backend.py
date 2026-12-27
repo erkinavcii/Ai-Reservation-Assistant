@@ -35,15 +35,25 @@ VILLA_CLOSED = {
 PROPERTY_CACHE_SECONDS = 600
 
 
+def _price(entry: Any) -> Optional[float]:
+    try:
+        price = float(entry["price"])
+    except (TypeError, ValueError, KeyError):
+        return None
+    return price if price > 0 else None
+
+
 class OtelProjesiBackend(CalendarBackend):
     def __init__(self, base_url: str, slug: str, timezone: str = "Europe/Istanbul",
                  timeout: float = 10.0, cache_seconds: float = 60.0,
-                 client: Optional[httpx.Client] = None,
+                 client: Optional[httpx.Client] = None, wake_timeout: float = 90.0,
                  clock: Callable[[], float] = time.monotonic):
         self.base_url = base_url.rstrip("/")
         self.slug = slug
         self.timezone = timezone
         self.timeout = timeout
+        # Render'ın ücretsiz sunucusu uykudan yaklaşık bir dakikada uyanır (bkz. warm).
+        self.wake_timeout = max(wake_timeout, timeout)
         self.cache_seconds = cache_seconds
         self._client = client or httpx.Client(
             timeout=timeout, headers={"Accept": "application/json"},
@@ -63,7 +73,7 @@ class OtelProjesiBackend(CalendarBackend):
             hit = self._cache.get(path)
         return hit[1] if hit and self._clock() - hit[0] < cache_seconds else None
 
-    def _get_json(self, path: str, cache_seconds: float) -> Dict[str, Any]:
+    def _get_json(self, path: str, cache_seconds: float, timeout: Optional[float] = None) -> Dict[str, Any]:
         data = self._cached(path, cache_seconds)
         if data is not None:
             return data
@@ -72,7 +82,7 @@ class OtelProjesiBackend(CalendarBackend):
             if data is not None:
                 return data
             started = self._clock()
-            response = self._client.get(f"{self.base_url}{path}", timeout=self.timeout)
+            response = self._client.get(f"{self.base_url}{path}", timeout=timeout or self.timeout)
             response.raise_for_status()
             data = response.json()
             if not isinstance(data, dict):
@@ -81,14 +91,29 @@ class OtelProjesiBackend(CalendarBackend):
                 self._cache[path] = (started, data)
             return data
 
-    def property_info(self) -> Dict[str, Any]:
+    def property_info(self, timeout: Optional[float] = None) -> Dict[str, Any]:
         return self._get_json(f"/api/properties/{self.slug}/",
-                              max(self.cache_seconds, PROPERTY_CACHE_SECONDS))
+                              max(self.cache_seconds, PROPERTY_CACHE_SECONDS), timeout)
 
-    def calendar(self) -> Dict[str, Any]:
-        return self._get_json(f"/api/properties/{self.slug}/availability/", self.cache_seconds)
+    def calendar(self, timeout: Optional[float] = None) -> Dict[str, Any]:
+        return self._get_json(f"/api/properties/{self.slug}/availability/", self.cache_seconds, timeout)
+
+    def warm(self) -> None:
+        """Arka planda çağrılır. Sunucu uykudaysa uyanmasını bekler; aynı anda
+        yazan misafir hata almak yerine bu isteğin sonucunu bekler."""
+        self.last_info = self.property_info(self.wake_timeout)
+        self.calendar(self.wake_timeout)
+
+    def forget_calendar(self) -> None:
+        """Panele yeni talep yazıldı; sıradaki misafir güncel takvimi görsün."""
+        with self._lock:
+            self._cache.pop(f"/api/properties/{self.slug}/availability/", None)
 
     # --- Takvim --------------------------------------------------------------
+
+    def _price_when_busy(self, d: date) -> Any:
+        price = _price(self.calendar().get(d.isoformat()))
+        return price if price else BUSY
 
     def _load(self) -> Tuple[StayRules, NightLookup]:
         try:
@@ -112,11 +137,7 @@ class OtelProjesiBackend(CalendarBackend):
                 return None
             if entry.get("status") != "available":
                 return BUSY
-            try:
-                price = float(entry.get("price"))
-            except (TypeError, ValueError):
-                return BUSY
             # Fiyatı girilmemiş (0) gece satılmaz; "0 TL" denmesindense dolu sayılır.
-            return price if price > 0 else BUSY
+            return _price(entry) or BUSY
 
         return rules, night
