@@ -17,7 +17,6 @@ Her adımdan sonra `python preflight.py` sıradaki eksiği söyler.
 
 | İş | Neden | Neye bağlı |
 | :--- | :--- | :--- |
-| Airbnb takvimini panele okutmak | Airbnb'den gelen rezervasyon sitede ve asistanda da kapanır | otel-projesi'nde iCal okuma |
 | Onayı misafire WhatsApp'tan yazmak | Yetkili tek tek yazmaz | 24 saatten eski konuşmalar için Meta onaylı şablon |
 | Kapora linki | Onaydan önce niyet netleşir | Ödeme sağlayıcısı kararı |
 | Sesli mesajı yazıya çevirmek | WhatsApp'ta ses yaygın | Ses servisi seçimi ve ücreti |

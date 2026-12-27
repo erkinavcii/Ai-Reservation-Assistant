@@ -86,7 +86,7 @@ OTEL_ASSISTANT_KEY=...    # otel-projesi'ndeki ASSISTANT_API_KEY ile aynı, en a
 
 Onayı misafire asistan kendiliğinden yazmaz. Paneldeki **Yaz** bağlantısı misafirle WhatsApp konuşmasını açar.
 
-**Tarihleri hemen kapatma (isteğe bağlı).** Panelde villanın sayfasındaki "Asistanın aldığı tarihleri hemen kapat" anahtarı kapalı gelir. Açılınca asistanın aldığı geceler sitede ve villanın iCal adresinde hemen kapanır, talep yine onay bekler. Onay süresi (varsayılan 24 saat) dolarsa, talep reddedilir veya iptal edilirse geceler yeniden açılır. Aynı geceleri aynı anda isteyen iki misafirden yalnızca biri alır. Airbnb iCal adresini yaklaşık 3 saatte bir okur; o arada orada gelen rezervasyon çakışabilir.
+**Tarihleri hemen kapatma (isteğe bağlı).** Panelde villanın sayfasındaki "Asistanın aldığı tarihleri hemen kapat" anahtarı kapalı gelir. Açılınca asistanın aldığı geceler sitede ve villanın iCal adresinde hemen kapanır, talep yine onay bekler. Onay süresi (varsayılan 24 saat) dolarsa, talep reddedilir veya iptal edilirse geceler yeniden açılır. Aynı geceleri aynı anda isteyen iki misafirden yalnızca biri alır. Panele Airbnb veya Booking takvimi eklenirse orada satılan geceler asistanda da dolu görünür ve talep açılmadan hemen önce yeniden bakılır. Airbnb ise buradaki değişikliği yaklaşık 3 saatte bir okur; o arada orada gelen rezervasyon çakışabilir.
 
 `evaluate.py`, terminal denemesi ve `WHATSAPP_DRY_RUN` panele hiçbir şey yazmaz.
 
