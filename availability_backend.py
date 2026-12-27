@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
 
 import config
-import mock_backend
+from mock_backend import MockBackend
 
 _backend: Optional[Any] = None
 _lock = threading.Lock()
@@ -46,11 +46,17 @@ def get_backend():
                     cache_seconds=config.OTEL_CACHE_SECONDS,
                 )
             else:
-                _backend = mock_backend
+                _backend = MockBackend()
         return _backend
 
 
 def check_reservation_status(start_date: str, end_date: str, guest_count: int) -> Dict[str, Any]:
     return get_backend().check_reservation_status(
         start_date=start_date, end_date=end_date, guest_count=guest_count,
+    )
+
+
+def find_free_dates(earliest: str, latest: str, nights: int, guest_count: int) -> Dict[str, Any]:
+    return get_backend().find_free_dates(
+        earliest=earliest, latest=latest, nights=nights, guest_count=guest_count,
     )

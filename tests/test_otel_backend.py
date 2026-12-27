@@ -105,7 +105,28 @@ class OtelBackendTests(unittest.TestCase):
         r = self.check(server, "2027-06-01", "2027-06-04", 7)
         self.assertFalse(r["is_available"])
         self.assertEqual(r["alternatives"], [])
-        self.assertIn("en az 3 gece", self.check(server, "2027-06-01", "2027-06-03", 2)["error"])
+        r = self.check(server, "2027-06-01", "2027-06-03", 2)
+        self.assertFalse(r["is_available"])
+        self.assertEqual(r["min_stay"], 3)
+        # En az gece sayısına uzatılmış hali fiyatıyla önerilir
+        self.assertEqual([(a["start_date"], a["end_date"], a["total_price"]) for a in r["alternatives"]],
+                         [("2027-06-01", "2027-06-04", 15000)])
+
+    def test_night_without_price_is_not_sold(self):
+        server = FakeServer(make_calendar(prices={"2027-06-02": 0}))
+        r = self.check(server, "2027-06-01", "2027-06-04", 2)
+        self.assertFalse(r["is_available"])
+
+    def test_partly_free_range_offers_a_shorter_stay(self):
+        server = FakeServer(make_calendar(blocked=["2027-07-08", "2027-07-09"]))
+        r = self.check(server, "2027-07-03", "2027-07-10", 2)
+        self.assertFalse(r["is_available"])
+        self.assertEqual((r["shorter_stay"]["start_date"], r["shorter_stay"]["end_date"]), ("2027-07-03", "2027-07-08"))
+        self.assertEqual(r["shorter_stay"]["total_price"], 25000)
+
+    def test_shorter_stay_respects_min_stay(self):
+        server = FakeServer(make_calendar(blocked=["2027-07-05"]))
+        self.assertNotIn("shorter_stay", self.check(server, "2027-07-03", "2027-07-06", 2))
 
     def test_beyond_calendar_is_an_error_not_a_guess(self):
         r = self.check(FakeServer(), "2028-01-01", "2028-01-05", 2)
@@ -139,9 +160,13 @@ class OtelBackendTests(unittest.TestCase):
         b.check_reservation_status("2027-06-01", "2027-06-04", 2, today=TODAY)
         b.check_reservation_status("2027-06-05", "2027-06-08", 2, today=TODAY)
         self.assertEqual(len(server.calls), 2)
+        # Takvim 60 sn sonra yenilenir, villa bilgisi 10 dakika saklanır
         now[0] = 61
         b.check_reservation_status("2027-06-05", "2027-06-08", 2, today=TODAY)
-        self.assertEqual(len(server.calls), 4)
+        self.assertEqual(server.calls[2:], [f"/api/properties/{SLUG}/availability/"])
+        now[0] = 601
+        b.check_reservation_status("2027-06-05", "2027-06-08", 2, today=TODAY)
+        self.assertEqual(len(server.calls), 5)
 
 
 class _noop:
